@@ -47,6 +47,21 @@ class State:
         return Path.cwd() / "output"
 
 
+PREVIEW_HELP = ("Sheet previews need the Pillow package. Install it with:\n"
+                "    python -m pip install pillow\n"
+                "then restart ElecCAD. Generating and downloading sheets still work without it.")
+
+
+def preview_problem() -> str | None:
+    """Why previews can't be drawn on this PC, or None if they can."""
+    try:
+        import PIL  # noqa: F401  (ezdxf's drawing add-on imports it)
+        from ezdxf.addons.drawing import svg  # noqa: F401
+    except ImportError as exc:
+        return PREVIEW_HELP if "PIL" in str(exc) else f"Sheet previews aren't available: {exc}"
+    return None
+
+
 def render_svg(dxf_path: Path) -> str:
     """A sheet as SVG, drawn the way AutoCAD shows model space (black background)."""
     import ezdxf
@@ -121,7 +136,14 @@ def make_handler(state: State):
                     match = [p for n, _, p in state.result.sheets if n == number]
                     if not match:
                         return self._send(b"no such sheet", "text/plain", 404)
-                    state.svg[number] = render_svg(match[0])
+                    problem = preview_problem()
+                    if problem:
+                        return self._send(problem.encode(), "text/plain; charset=utf-8", 501)
+                    try:
+                        state.svg[number] = render_svg(match[0])
+                    except Exception as exc:   # show it in the page, not just the console
+                        msg = f"Couldn't draw the preview for sheet {number}: {exc}"
+                        return self._send(msg.encode(), "text/plain; charset=utf-8", 500)
                 svg_text = state.svg[number]
             self._send(svg_text.encode(), "image/svg+xml")
 
@@ -240,6 +262,9 @@ def main(argv=None) -> None:
     server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(state))
     url = f"http://127.0.0.1:{args.port}/"
     print(f"ElecCAD is running at {url}  (Ctrl+C to stop)")
+    problem = preview_problem()
+    if problem:
+        print("\nNOTE: " + problem + "\n")
     if not args.no_browser:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
     try:

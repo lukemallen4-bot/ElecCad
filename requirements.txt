@@ -1,1 +1,3 @@
 ezdxf>=1.4
+pillow          # needed by ezdxf's drawing add-on for the sheet previews
+# optional: openpyxl  (import .xlsx lists)

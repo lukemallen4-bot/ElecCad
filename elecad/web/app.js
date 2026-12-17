@@ -583,7 +583,17 @@ function showSheet(n) {
   $$("#sheetList button").forEach((b) => b.classList.toggle("active", +b.dataset.sheet === n));
   const s = S.sheets.find((x) => x.number === n);
   $("#previewTitle").textContent = s ? `${s.file} · ${s.title}` : "";
-  $("#preview").innerHTML = `<img alt="sheet ${n}" src="/api/preview/${n}.svg?t=${Date.now()}">`;
+  const url = `/api/preview/${n}.svg?t=${Date.now()}`;
+  $("#preview").innerHTML = `<img alt="sheet ${n}" src="${url}">`;
+  // If the server can't draw it, show why (e.g. a missing package) instead of a broken image.
+  $("#preview img").onerror = async () => {
+    const msg = await fetch(url).then((r) => r.text()).catch(() => "Preview failed.");
+    $("#preview").innerHTML = "";
+    const box = document.createElement("pre");
+    box.className = "previewError";
+    box.textContent = msg;
+    $("#preview").append(box);
+  };
   applyZoom();
 }
 

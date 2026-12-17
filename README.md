@@ -20,7 +20,9 @@ python -m elecad.app examples/sample_project.eccad.json
 ```
 On Windows you can double-click `eleccad.bat`, or drag a project file onto it.
 It opens in your browser and runs only on your computer (127.0.0.1). It needs
-nothing beyond Python and ezdxf.
+Python, ezdxf and Pillow (`pip install -r requirements.txt`). Without Pillow,
+everything works except the sheet previews; the app says so at startup and in
+the Sheets tab.
 
 ![Motor table with checks](docs/app_motors.png)
 ![Generated sheets](docs/app_sheets.png)
