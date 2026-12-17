@@ -390,7 +390,11 @@ def _draw_main(msp, project: Project, sheet: Sheet) -> None:
         for w in col.wires:
             msp.add_line(w.start, w.end, dxfattribs={"layer": layer})
             if w.number and w.show_label and w.start[0] == w.end[0]:
-                _wire_number(msp, w.number, w.start[0], (w.start[1] + w.end[1]) / 2, vertical=True)
+                y = (w.start[1] + w.end[1]) / 2
+                if w.to_ref.endswith(":N") or w.to_ref == "BUS:N":
+                    # the neutral runs past the L1 breaker / fuse: label it near its lower end
+                    y = min(y, min(w.start[1], w.end[1]) + 0.45)
+                _wire_number(msp, w.number, w.start[0], y, vertical=True)
         for s in col.symbols:
             extra = {}
             if s.description:

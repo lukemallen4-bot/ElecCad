@@ -118,6 +118,8 @@ PX2 = (-0.125, 0.125)        # 2-pole (single-phase) devices on the main power s
 
 def _tie(blk, xs, y, left=0.01, right=0.11):
     """Mechanical tie between poles, drawn as dashes so it shows in any viewer."""
+    if len(xs) < 2:
+        return                     # a single pole has nothing to tie
     x, end = xs[0] + left, xs[-1] + right
     while x < end:
         blk.add_line((x, y), (min(x + 0.035, end), y))
@@ -376,6 +378,10 @@ POWER_SYMBOLS = {
     "METER3": _box3("PM", True),
     "PMR3": _box3("PMR", False),
     "DEV3": _box3("", True),
+    # 1-pole versions: L1 of a 120 / 277 V supply (the neutral isn't switched)
+    "CB1P": lambda blk: draw_cb3(blk, (0.0,)),
+    "FU1P": lambda blk: draw_fu3(blk, (0.0,)),
+    "MDISC1P": lambda blk: draw_disc3(blk, field=False, xs=(0.0,)),
     # 2-pole versions for a single-phase supply
     "CB2": lambda blk: draw_cb3(blk, PX2),
     "FU2": lambda blk: draw_fu3(blk, PX2),
@@ -429,6 +435,7 @@ CONNECTIONS = {
     **{k: [(2, i + 1, x, 0.55, pin) for i, (x, pin) in enumerate(zip(PX, ("L1", "L2", "L3")))]
        for k in ("SPD3", "VTP3", "METER3", "PMR3", "DEV3")},
     "SRC3": [(8, i + 1, x, 0.0, pin) for i, (x, pin) in enumerate(zip(PX, ("L1", "L2", "L3")))],
+    **{k: [(2, 1, 0.0, 0.3, "1"), (8, 2, 0.0, -0.3, "2")] for k in ("CB1P", "FU1P", "MDISC1P")},
     **{k: [(2, i + 1, x, 0.3, pin) for i, (x, pin) in enumerate(zip(PX2, ("1", "3")))] +
           [(8, i + 3, x, -0.3, pin) for i, (x, pin) in enumerate(zip(PX2, ("2", "4")))]
        for k in ("CB2", "FU2", "MDISC2")},

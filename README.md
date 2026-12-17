@@ -449,8 +449,9 @@ Sheet 4 shows where the power comes in and everything before the branches
 (**Main power** tab):
 
 - **Supply:** voltage (120, 208, 240, 277, 480, 600), 1 or 3 phase, 50 or
-  60 Hz. Single phase draws two conductors: L1 + N at 120 / 277 V, L1 + L2
-  at 208 / 240 V, with 2-pole disconnect, fuses, breakers and devices.
+  60 Hz. Single phase draws two conductors. At 120 / 277 V (L1 + N) only L1
+  is switched and protected (1-pole disconnect, breaker or fuse) and the
+  neutral runs straight through. At 208 / 240 V (L1 + L2) both are, 2-pole.
 - **Power source:** source (utility, MCC, upstream panel), supply, available
   fault current, panel SCCR and incoming conductors, written beside the
   incoming L1 / L2 / L3 / PE connections.

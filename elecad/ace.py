@@ -60,6 +60,10 @@ SPEC = {
     "METER3": ("V", "PM", "parent", "", "_EC3P"),    # power meter
     "PMR3":   ("V", "VR", "parent", "", "_EC3P"),    # phase monitor relay
     "DEV3":   ("V", None, "parent", "", "_ECDEV"),   # anything else, family from tag
+    # 1-pole (L1 of a 120 / 277 V supply)
+    "CB1P":    ("V", "CB", "parent", "", "_EC1P"),
+    "FU1P":    ("V", "FU", "parent", "", "_EC1P"),
+    "MDISC1P": ("V", "DS", "parent", "", "_ECM1P"),
     # 2-pole (single-phase) versions
     "CB2":    ("V", "CB", "parent", "", "_EC2P"),
     "FU2":    ("V", "FU", "parent", "", "_EC2P"),

@@ -166,19 +166,29 @@ def build_main_sheet(project: Project, number: int, to_sheet: int | None) -> She
     src = "SRC3" if poles == "3" else ("SRC2N" if names[1] == "N" else "SRC2")
     main.symbols.append(PlacedSymbol(src, main.x, g["src_y"], "", "", {}))
     disc_tag = s["disc_tag"] or "DS1"
+    # 120 / 277 V (L1 + N): only L1 is switched and protected; N runs straight through.
+    neutral = names[-1] == "N"
+    sw = "1P" if neutral else poles
     chain = []
     if s["disconnect"] == "CIRCUIT BREAKER":
-        chain.append((f"CB{poles}", disc_tag, g["disc_y"], {"RATING": s["disc_rating"]}))
+        chain.append((f"CB{sw}", disc_tag, g["disc_y"], {"RATING": s["disc_rating"]}))
     else:
-        chain.append((f"MDISC{poles}", disc_tag, g["disc_y"], {"RATING": s["disc_rating"]}))
+        chain.append((f"MDISC{sw}", disc_tag, g["disc_y"], {"RATING": s["disc_rating"]}))
         if s["disconnect"] == "FUSED DISCONNECT":
-            chain.append((f"FU{poles}", f"FU{_digits(disc_tag)}", g["fuse_y"],
+            chain.append((f"FU{sw}", f"FU{_digits(disc_tag)}", g["fuse_y"],
                           {"RATING": s["fuse_rating"]}))
+    sym_x = xs[0] if neutral else main.x
     for sym, tag, y, attrs in chain:
-        main.symbols.append(PlacedSymbol(sym, main.x, y, tag, "", attrs))
+        main.symbols.append(PlacedSymbol(sym, sym_x, y, tag, "", attrs))
     h = g["half"]
     for i, (x, name) in enumerate(zip(xs, names)):
         n = i + 1
+        if name == "N":
+            main.wires.append(Wire(fmt.format(line=main.col_ref, phase="N"),
+                                   (x, g["src_y"]), (x, g["bus_y"][i]), "SOURCE:N", "BUS:N"))
+            main.wires.append(Wire("", (x, g["bus_y"][i]), (g["bus_right_x"], g["bus_y"][i]),
+                                   "BUS:N", "BUS"))
+            continue
         main.wires.append(Wire("", (x, g["src_y"]), (x, chain[0][2] + h),
                                f"SOURCE:{name}", f"{chain[0][1]}:{name}"))
         for (_, ta, ya, _), (_, tb, yb, _) in zip(chain, chain[1:]):
@@ -226,6 +236,7 @@ def _fill_device(col: Column, d: dict, tap_y, prot_y: float, dev_y: float, fmt: 
     kind = d.get("type") or "OTHER"
     symbol, _, prefix = DEVICE_TYPES.get(kind, DEVICE_TYPES["OTHER"])
     poles = "3" if len(names) == 3 else "2"
+    neutral = names[-1] == "N"
     symbol = symbol[:-1] + poles
     tag = d.get("tag") or f"{prefix}{col.col_ref}"
     d["tag"] = tag
@@ -234,13 +245,19 @@ def _fill_device(col: Column, d: dict, tap_y, prot_y: float, dev_y: float, fmt: 
     prot = d.get("protection") or ""
     if prot in PROT_SYMBOL:
         ptag = f"{prot}{col.col_ref}"      # e.g. CB402: never clashes with the main FU1
-        chain.append((PROT_SYMBOL[prot][:-1] + poles, ptag, prot_y, MGEO["half"],
-                      {"RATING": d.get("rating", "")}))
+        chain.append((PROT_SYMBOL[prot][:-1] + ("1P" if neutral else poles), ptag, prot_y,
+                      MGEO["half"], {"RATING": d.get("rating", "")}))
     chain.append((symbol, tag, dev_y, None, {"MODEL": d.get("model", "")}))
+    xs = pole_xs(col.x, poles)
     for sym, t, y, _, attrs in chain:
-        col.symbols.append(PlacedSymbol(sym, col.x, y, t, desc if t == tag else "", attrs))
-    for i, (x, name) in enumerate(zip(pole_xs(col.x, poles), names)):
+        x = xs[0] if neutral and t != tag else col.x      # 1-pole protection sits on L1
+        col.symbols.append(PlacedSymbol(sym, x, y, t, desc if t == tag else "", attrs))
+    for i, (x, name) in enumerate(zip(xs, names)):
         n = i + 1
+        if name == "N":                 # neutral: straight from the bus to the device
+            col.wires.append(Wire(fmt.format(line=col.col_ref, phase="N"), (x, tap_y[i]),
+                                  (x, dev_y + MGEO["dev_conn"]), "BUS:N", f"{tag}:N"))
+            continue
         _, first_tag, first_y, first_h, _ = chain[0]
         first_top = first_y + (first_h or MGEO["dev_conn"])
         number = "" if len(chain) > 1 else fmt.format(line=col.col_ref, phase=name)
