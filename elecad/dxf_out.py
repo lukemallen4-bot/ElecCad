@@ -163,7 +163,8 @@ def _draw_rungs(msp, sheet: Sheet) -> None:
             lines += [""] * (2 - len(lines))
             ref = msp.add_blockref(block_name(s.symbol), (s.x, s.y),
                                    dxfattribs={"layer": "SYMS"})
-            ref.add_auto_attribs({"TAG1": s.tag, "DESC1": lines[0], "DESC2": lines[1]})
+            ref.add_auto_attribs({"TAG1": s.tag, "DESC1": lines[0], "DESC2": lines[1],
+                                  **s.attrs})
 
 
 # ---- Power sheets -------------------------------------------------------

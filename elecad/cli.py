@@ -17,7 +17,8 @@ from .dxf_out import write_sheet
 from .layout import INPUT_DEVICES, OUTPUT_DEVICES, build_project
 from .model import IOPoint, Motor, Project
 from .reports import (write_io_report, write_motor_schedule, write_project_json,
-                      write_wire_list)
+                      write_wire_list, write_xref_report)
+from .xref import build_xrefs
 
 
 def load_io_list(path: Path) -> list[IOPoint]:
@@ -137,6 +138,12 @@ def main(argv=None) -> None:
     points = load_io_list(args.io_list) if args.io_list else []
     motors = load_motor_list(args.motors) if args.motors else []
     build_project(project, points, modules, motors)
+    xrefs, xref_warnings = build_xrefs(project)
+    for w in xref_warnings:
+        print(f"WARNING {w}")
+    orphans = sorted({r.tag for r in xrefs if not r.parent})
+    if orphans:
+        print(f"note: contacts with no coil/device on these drawings: {', '.join(orphans)}")
     args.out.mkdir(parents=True, exist_ok=True)
 
     for sheet in project.sheets:
@@ -145,7 +152,8 @@ def main(argv=None) -> None:
         if args.dwg:
             _to_dwg(path)
     for path in (write_wire_list(project, args.out), write_io_report(project, args.out),
-                 write_motor_schedule(project, args.out), write_project_json(project, args.out)):
+                 write_motor_schedule(project, args.out), write_xref_report(xrefs, args.out),
+                 write_project_json(project, args.out)):
         if path:
             print(f"report: {path.name}")
 

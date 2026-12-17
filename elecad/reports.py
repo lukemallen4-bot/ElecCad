@@ -67,3 +67,18 @@ def write_project_json(project: Project, out_dir: Path) -> Path:
     path = out_dir / "project.json"
     path.write_text(json.dumps(project.to_dict(), indent=2))
     return path
+
+
+def write_xref_report(rows, out_dir: Path) -> Path | None:
+    if not rows:
+        return None
+    path = out_dir / "xref_report.csv"
+    with path.open("w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["TAG", "CONTACT TYPE", "CONTACT SHEET", "CONTACT LINE",
+                    "PARENT", "PARENT SHEET", "PARENT LINE"])
+        for r in sorted(rows, key=lambda r: (r.tag, r.child_ref)):
+            w.writerow([r.tag, r.kind, r.child_sheet, r.child_ref,
+                        r.parent or "NOT ON DRAWINGS", r.parent_sheet or "",
+                        r.parent_ref or ""])
+    return path

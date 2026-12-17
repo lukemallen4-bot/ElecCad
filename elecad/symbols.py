@@ -131,6 +131,7 @@ def draw_cb3(blk):
         x += 0.06
     _attdef(blk, "TAG1", -0.4, 0.05, align=TextEntityAlignment.BOTTOM_RIGHT)
     _attdef(blk, "RATING", -0.4, -0.05, align=TextEntityAlignment.TOP_RIGHT)
+    _attdef(blk, "XREF", -0.4, -0.16, h=0.06, align=TextEntityAlignment.TOP_RIGHT)
 
 
 def draw_mcp3(blk):
@@ -152,6 +153,7 @@ def draw_mcp3(blk):
         x += 0.06
     _attdef(blk, "TAG1", -0.4, 0.05, align=TextEntityAlignment.BOTTOM_RIGHT)
     _attdef(blk, "RATING", -0.4, -0.05, align=TextEntityAlignment.TOP_RIGHT)
+    _attdef(blk, "XREF", -0.4, -0.16, h=0.06, align=TextEntityAlignment.TOP_RIGHT)
 
 
 def draw_disc3(blk):
@@ -182,6 +184,7 @@ def draw_disc3(blk):
         (0.46, -0.17), align=TextEntityAlignment.BOTTOM_LEFT)
     _attdef(blk, "TAG1", -0.42, 0.05, align=TextEntityAlignment.BOTTOM_RIGHT)
     _attdef(blk, "RATING", -0.42, -0.05, align=TextEntityAlignment.TOP_RIGHT)
+    _attdef(blk, "XREF", -0.42, -0.16, h=0.06, align=TextEntityAlignment.TOP_RIGHT)
 
 
 def draw_fu3(blk):
@@ -192,6 +195,7 @@ def draw_fu3(blk):
                             (x - 0.04, 0.13)], close=True)
     _attdef(blk, "TAG1", -0.4, 0.05, align=TextEntityAlignment.BOTTOM_RIGHT)
     _attdef(blk, "RATING", -0.4, -0.05, align=TextEntityAlignment.TOP_RIGHT)
+    _attdef(blk, "XREF", -0.4, -0.16, h=0.06, align=TextEntityAlignment.TOP_RIGHT)
 
 
 def draw_vfd(blk):
@@ -207,6 +211,7 @@ def draw_vfd(blk):
     _attdef(blk, "TAG1", 0, 0.12, h=0.1, align=TextEntityAlignment.MIDDLE_CENTER)
     _attdef(blk, "MODEL", 0, -0.04, h=0.06, align=TextEntityAlignment.MIDDLE_CENTER)
     _attdef(blk, "HP", 0, -0.17, h=0.06, align=TextEntityAlignment.MIDDLE_CENTER)
+    _attdef(blk, "XREF", 0, -0.32, h=0.055, align=TextEntityAlignment.MIDDLE_CENTER)
 
 
 def draw_dol(blk):
@@ -229,6 +234,7 @@ def draw_dol(blk):
     _attdef(blk, "TAG1", -0.56, 0.38, h=0.1, align=TextEntityAlignment.MIDDLE_RIGHT)
     _attdef(blk, "MODEL", -0.56, 0.22, h=0.06, align=TextEntityAlignment.MIDDLE_RIGHT)
     _attdef(blk, "HP", -0.56, 0.1, h=0.06, align=TextEntityAlignment.MIDDLE_RIGHT)
+    _attdef(blk, "XREF", -0.56, -0.04, h=0.06, align=TextEntityAlignment.MIDDLE_RIGHT)
     blk.add_text("OL", height=0.06).set_placement(
         (-0.56, -0.35), align=TextEntityAlignment.MIDDLE_RIGHT)
 
@@ -280,5 +286,7 @@ def define_symbols(doc) -> None:
             (0, 0.27), align=TextEntityAlignment.MIDDLE_CENTER)
         blk.add_attdef("DESC1", (0.32, 0.15), dxfattribs={"height": TXT_H})
         blk.add_attdef("DESC2", (0.32, 0.04), dxfattribs={"height": TXT_H})
+        # Cross-reference text, below the wire (filled in by xref.py).
+        _attdef(blk, "XREF", 0.32, -0.05, h=0.06, align=TextEntityAlignment.TOP_LEFT)
     for key, draw in POWER_SYMBOLS.items():
         draw(doc.blocks.new(block_name(key)))

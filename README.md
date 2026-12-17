@@ -1,4 +1,4 @@
-# ElecCAD v0.4
+# ElecCAD v0.5
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -27,6 +27,7 @@ Output:
 - `wire_list.csv`: every numbered wire, from/to
 - `io_report.csv`: slot, point, address, tag, description, sheet, line
 - `motor_schedule.csv`: motor, HP, FLA, drive, protection, wire size, sheet, column
+- `xref_report.csv`: every contact, its type and location, and where its coil/device is
 - `project.json`: the whole drawing model (a future editor will load this)
 
 Add `--dwg` to also write DWG files. This needs the free
@@ -78,6 +79,32 @@ reactor, output filter, etc.), you:
 The wiring and wire numbers between links are handled for you. You can change the
 format with `power_wire_format` in `project.toml`.
 
+## Cross-referencing
+
+As in AutoCAD Electrical, **the same tag means the same device**. After the
+sheets are laid out, `xref.py` links each device to its contacts:
+
+| parent (where the device lives) | children (its contacts drawn elsewhere) |
+|---|---|
+| relay/starter coil (`CR` on an output) | `NO` / `NC` contacts with the same tag; a `DOL` starter's power contacts |
+| disconnect, breaker, MCP, fuses or VFD on a power sheet (when no coil has that tag) | `NO` / `NC` aux contacts with the same tag |
+
+- **Under each contact:** the parent's location, e.g. `400`, or `COIL 406`
+  on a starter.
+- **At each parent:** its contacts, e.g. `NO 311` at a coil, `PWR 102  NO 313`
+  at a starter coil, or `AUX NO 310` at a disconnect.
+
+Locations are line or column references, and they begin with the sheet
+number: 311 = sheet 3, line 11.
+
+To cross-reference something, give it the same tag in the lists. For example,
+a disconnect aux contact on a PLC input:
+```
+DS101,VFD101 field disconnect aux - on,DI,NO,1,10,
+```
+Contacts whose coil isn't on these drawings get a note when you run the tool
+and show as `NOT ON DRAWINGS` in `xref_report.csv`.
+
 ## I/O list columns
 
 | column | example | notes |
@@ -109,6 +136,8 @@ CSV --> cli.py --> layout.py --> model.py --> dxf_out.py --> .dxf
   Add a symbol by writing one small draw function.
 - **dxf_out.py**: draws the model into DXF. A web editor later gets a
   sibling writer (SVG) that reads the same model.
+- **xref.py**: cross-referencing. Runs on the finished model and fills in the
+  XREF attributes. Nothing here touches DXF.
 - **reports.py**: reports come from the same model, so they always match the drawings.
 
 ## Layers
@@ -121,7 +150,7 @@ BORDER, TITLE, RAILS (red), WIRES (green), WIRENO (yellow), SYMS, PLC (cyan), LI
 - [x] v0.2: Motor / VFD power sheets, motor schedule
 - [x] v0.3: MCP protection; DOL starter or no starter per branch
 - [x] v0.4: Field disconnect per branch
-- [ ] Disconnect aux contact to a PLC input (cross-referenced to the I/O sheets)
-- [ ] Relay coil to contact cross-referencing
+- [x] v0.5: Coil/contact cross-referencing, incl. disconnect aux contacts to PLC inputs
+  and starter coils to their power contacts
 - [ ] Terminal strip reports
 - [ ] Web-based viewer/editor reading `project.json`
