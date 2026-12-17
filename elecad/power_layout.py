@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import re
 
-from .model import Branch, Motor, PlacedSymbol, Project, Sheet, Wire
+from .model import Branch, Motor, PlacedSymbol, Project, Sheet, Terminal, Wire
 
 PGEO = {
     "branches_per_sheet": 4,
@@ -38,6 +38,7 @@ PGEO = {
     "disc_y": 7.6, "disc_half_h": 0.3,
     "drive_y": 6.0, "drive_half_h": 0.75,
     "motor_y": 3.0, "motor_conn_dy": 0.55,
+    "term_gap": 0.12,           # terminal distance from the panel-side device
 }
 
 PHASES_IN = ("L1", "L2", "L3")
@@ -99,17 +100,22 @@ def _fill_branch(b: Branch, project: Project) -> None:
     if m.disc_tag == "AUTO":
         m.disc_tag = f"DS{num}"
 
+    # Where each device is mounted decides where terminals go.
+    locs = {m.prot_tag: "PANEL", m.motor_tag: "FIELD"}
     chain = [(PROTECTION_SYMBOL[m.protection], m.prot_tag, PGEO["prot_y"],
               PGEO["prot_half_h"], {"RATING": m.rating})]
     if m.disc_tag:
         chain.append(("DISC3", m.disc_tag, PGEO["disc_y"], PGEO["disc_half_h"],
                       {"RATING": m.disc_rating}))
+        locs[m.disc_tag] = "FIELD"
     if m.starter in STARTER_SYMBOL:
         chain.append((STARTER_SYMBOL[m.starter], m.drive_tag, PGEO["drive_y"],
                       PGEO["drive_half_h"], {"MODEL": m.drive_model, "HP": f"{m.hp} HP"}))
+        locs[m.drive_tag] = m.starter_loc
 
     for sym, tag, y, _, attrs in chain:
         b.symbols.append(PlacedSymbol(sym, cx, y, tag, "", attrs))
+    strip = m.strip or project.strip_power
     b.symbols.append(PlacedSymbol("MOTOR3", cx, PGEO["motor_y"], m.motor_tag,
                                   m.description,
                                   {"HP": f"{m.hp} HP", "FLA": f"{m.fla} FLA",
@@ -134,6 +140,19 @@ def _fill_branch(b: Branch, project: Project) -> None:
             else:
                 suffix = "L"
             to_term = f"T{n}" if sym_b == "MOTOR3" else f"L{n}"
-            b.wires.append(Wire(fmt.format(line=b.col_ref, phase=f"{suffix}{n}"),
-                                (x, ya - ha), (x, yb + hb),
-                                f"{tag_a}:T{n}", f"{tag_b}:{to_term}"))
+            wire = Wire(fmt.format(line=b.col_ref, phase=f"{suffix}{n}"),
+                        (x, ya - ha), (x, yb + hb), f"{tag_a}:T{n}", f"{tag_b}:{to_term}")
+            b.wires.append(wire)
+            if strip and locs[tag_a] != locs[tag_b]:
+                # Wire crosses panel <-> field: terminal near the panel-side device.
+                top, bottom = ya - ha, yb + hb
+                if locs[tag_a] == "PANEL":
+                    ty, far = top - PGEO["term_gap"], bottom
+                    panel, field = wire.from_ref, wire.to_ref
+                else:
+                    ty, far = bottom + PGEO["term_gap"], top
+                    panel, field = wire.to_ref, wire.from_ref
+                b.terminals.append(Terminal(strip, x, ty, True, wire.number, panel, field))
+                wire.label_at = (ty + far) / 2   # keep the wire number clear of it
+    # Number terminals stretch by stretch (L1-L3, then D1-D3, then T1-T3).
+    b.terminals.sort(key=lambda t: (-t.y, t.x))

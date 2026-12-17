@@ -262,6 +262,24 @@ def draw_motor3(blk):
     _attdef(blk, "DESC2", 0, -0.54, align=TextEntityAlignment.MIDDLE_CENTER)
 
 
+# ---- Terminals ------------------------------------------------------------
+
+def draw_term_h(blk):
+    """Terminal on a horizontal (ladder) wire; label below: TB1-5."""
+    blk.add_lwpolyline([(-0.04, -0.04), (0.04, -0.04), (0.04, 0.04), (-0.04, 0.04)],
+                       close=True)
+    blk.add_circle((0, 0), 0.018)
+    _attdef(blk, "TERM", 0, -0.08, h=0.06, align=TextEntityAlignment.TOP_CENTER)
+
+
+def draw_term_v(blk):
+    """Terminal on a vertical (power) wire; number to the right."""
+    blk.add_lwpolyline([(-0.035, -0.035), (0.035, -0.035), (0.035, 0.035),
+                        (-0.035, 0.035)], close=True)
+    blk.add_circle((0, 0), 0.016)
+    _attdef(blk, "TERM", 0.055, 0, h=0.05, align=TextEntityAlignment.MIDDLE_LEFT)
+
+
 POWER_SYMBOLS = {
     "CB3": draw_cb3,
     "FU3": draw_fu3,
@@ -269,6 +287,8 @@ POWER_SYMBOLS = {
     "DISC3": draw_disc3,
     "VFD": draw_vfd,
     "DOL": draw_dol,
+    "TERM_H": draw_term_h,
+    "TERM_V": draw_term_v,
     "MOTOR3": draw_motor3,
 }
 

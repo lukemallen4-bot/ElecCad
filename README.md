@@ -1,4 +1,4 @@
-# ElecCAD v0.5
+# ElecCAD v0.6
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -28,6 +28,7 @@ Output:
 - `io_report.csv`: slot, point, address, tag, description, sheet, line
 - `motor_schedule.csv`: motor, HP, FLA, drive, protection, wire size, sheet, column
 - `xref_report.csv`: every contact, its type and location, and where its coil/device is
+- `terminal_report.csv`: every terminal by strip: wire number, panel side, field side, sheet, line
 - `project.json`: the whole drawing model (a future editor will load this)
 
 Add `--dwg` to also write DWG files. This needs the free
@@ -48,6 +49,8 @@ ODA File Converter installed.
 | disconnect | Y / blank / DS-EF1 | field disconnect between the protection and the drive. Y = auto tag (DS101), blank = none, anything else is used as the tag |
 | disc_rating | 30A | |
 | wire_size | #12 AWG | noted beside the branch wiring |
+| starter_loc | PANEL / FIELD | where the VFD/starter is mounted (blank = PANEL); decides power terminals |
+| terminal_strip | | override the power strip for this branch |
 | prot_tag | | blank = auto from motor number (M101 -> CB101 / FU101) |
 
 An MCP is magnetic-only, so it has no overload protection. If a branch
@@ -78,6 +81,34 @@ reactor, output filter, etc.), you:
 
 The wiring and wire numbers between links are handled for you. You can change the
 format with `power_wire_format` in `project.toml`.
+
+## Terminal strips
+
+A terminal is placed on every wire that crosses between the **panel** and the
+**field**:
+
+- **I/O sheets:** the signal wire of each FIELD device gets a terminal (inputs on
+  TB1, outputs on TB2), labelled `TB1-5` under the wire. Relay contacts and coils
+  are in the panel, so they get none. If a contact is out in the field
+  (e.g. a disconnect aux), set `location` to FIELD.
+- **Power sheets:** breakers, MCPs and fuses are in the panel. Disconnects and
+  motors are in the field, and VFDs/starters follow `starter_loc`. Any wire
+  between a panel device and a field device gets a terminal on TBP, near the
+  panel-side device. A field-mounted drive (e.g. ArmorPowerFlex) with a field
+  disconnect needs terminals only on the L wires leaving the panel.
+
+Terminal numbers run 1, 2, 3... per strip in drawing order, with power stretches
+numbered L1-L3, then D1-D3, then T1-T3. Set `numbering = "wire"` to make each
+terminal number match its wire number. Strips and numbering are set in `project.toml`:
+```
+[terminals]
+inputs = "TB1"     # "" = no terminals
+outputs = "TB2"
+power = "TBP"
+numbering = "sequential"   # or "wire"
+```
+`terminal_report.csv` lists every terminal by strip, with the wire number and
+what lands on the panel side and the field side.
 
 ## Cross-referencing
 
@@ -116,6 +147,8 @@ and show as `NOT ON DRAWINGS` in `xref_report.csv`.
 | slot | 1 | each slot gets its own sheet(s) |
 | point | 0-15 | sets the rung, so empty points stay as blank rungs |
 | address | | blank = auto (Logix `Local:1:I.Data.0` or Siemens `%I2.0`) |
+| location | FIELD / PANEL | blank = by device: PB, SS, PROX, LS, LT, SOL are FIELD; NO, NC, CR (relay contacts/coils) are PANEL |
+| terminal_strip | | override the strip for this point |
 
 ## How it's built (and why)
 
@@ -136,6 +169,7 @@ CSV --> cli.py --> layout.py --> model.py --> dxf_out.py --> .dxf
   Add a symbol by writing one small draw function.
 - **dxf_out.py**: draws the model into DXF. A web editor later gets a
   sibling writer (SVG) that reads the same model.
+- **terminals.py**: numbers the terminals once all sheets exist.
 - **xref.py**: cross-referencing. Runs on the finished model and fills in the
   XREF attributes. Nothing here touches DXF.
 - **reports.py**: reports come from the same model, so they always match the drawings.
@@ -152,5 +186,7 @@ BORDER, TITLE, RAILS (red), WIRES (green), WIRENO (yellow), SYMS, PLC (cyan), LI
 - [x] v0.4: Field disconnect per branch
 - [x] v0.5: Coil/contact cross-referencing, incl. disconnect aux contacts to PLC inputs
   and starter coils to their power contacts
-- [ ] Terminal strip reports
+- [x] v0.6: Terminal strips (panel/field aware) and terminal report
+- [ ] Field device power/common terminals (+24V, 0V) and terminal strip layout sheets
+- [ ] Control sheets (E-stop strings, relay logic) using the same cross-referencing
 - [ ] Web-based viewer/editor reading `project.json`

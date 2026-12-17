@@ -11,3 +11,9 @@ supply = "480VAC 3PH 60HZ"
 [modules]                 # slot number = catalog number shown on the card
 1 = "1756-IB16"
 2 = "1756-OB16E"
+
+[terminals]               # strip per wire type ("" = no terminals)
+inputs = "TB1"
+outputs = "TB2"
+power = "TBP"
+numbering = "sequential"  # or "wire" (terminal number = wire number)

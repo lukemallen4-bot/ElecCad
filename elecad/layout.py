@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from .model import IOPoint, Motor, PlacedSymbol, Project, Rung, Sheet, Wire
+from .model import IOPoint, Motor, PlacedSymbol, Project, Rung, Sheet, Terminal, Wire
 from .power_layout import build_power_sheets
 
 # ---- Sheet geometry (inches, 11x17 / ANSI B landscape) -----------------
@@ -26,12 +26,21 @@ GEO = {
     "module_left_x": 7.5,     # PLC card box
     "module_right_x": 9.5,
     "out_device_x": 12.0,     # output device location
+    "in_term_x": 6.6,         # field terminal on input rungs (device -> card)
+    "out_term_x": 10.9,       # field terminal on output rungs (card -> device)
     "symbol_half_w": 0.25,    # every symbol connects at +/- this distance
     "supply_y_offset": 0.35,  # +24V / 0V connection to the card, above rung 1
 }
 
 INPUT_DEVICES = {"PB_NO", "PB_NC", "NO", "NC", "LS_NO", "PROX", "SS"}
 OUTPUT_DEVICES = {"CR", "LT", "SOL"}
+# Where a device usually lives. Relay contacts and coils are in the panel, so
+# their wires don't need field terminals. Override per row with "location".
+PANEL_DEVICES = {"NO", "NC", "CR"}
+
+
+def device_location(io: IOPoint) -> str:
+    return io.location or ("PANEL" if io.device in PANEL_DEVICES else "FIELD")
 
 
 def rung_y(index: int) -> float:
@@ -111,11 +120,19 @@ def _fill_rung(rung: Rung, io: IOPoint, project: Project) -> None:
                                "+24VDC", f"{io.tag}:1"))
         rung.wires.append(Wire(wire_no, (dx + hw, y), (GEO["module_left_x"], y),
                                f"{io.tag}:2", card_ref))
+        strip = io.strip or project.strip_inputs
+        if strip and device_location(io) == "FIELD":
+            rung.terminals.append(Terminal(strip, GEO["in_term_x"], y, False, wire_no,
+                                           panel_side=card_ref, field_side=f"{io.tag}:2"))
     else:
         # PLC output terminal -> output device -> 0V rail
         dx = GEO["out_device_x"]
         rung.symbols.append(PlacedSymbol(io.device, dx, y, io.tag, io.description))
         rung.wires.append(Wire(wire_no, (GEO["module_right_x"], y), (dx - hw, y),
                                card_ref, f"{io.tag}:A1"))
+        strip = io.strip or project.strip_outputs
+        if strip and device_location(io) == "FIELD":
+            rung.terminals.append(Terminal(strip, GEO["out_term_x"], y, False, wire_no,
+                                           panel_side=card_ref, field_side=f"{io.tag}:A1"))
         rung.wires.append(Wire("", (dx + hw, y), (GEO["right_rail_x"], y),
                                f"{io.tag}:A2", "0VDC"))

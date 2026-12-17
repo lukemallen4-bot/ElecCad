@@ -27,6 +27,7 @@ LAYERS = {            # name: AutoCAD color index
     "SYMS": 7,
     "PLC": 4,         # cyan
     "LINENO": 8,
+    "TERMS": 6,       # magenta
     "TEXT": 7,
 }
 TXT_H = 0.07
@@ -158,6 +159,7 @@ def _draw_rungs(msp, sheet: Sheet) -> None:
                 else:
                     x, align = w.start[0] + 0.3, TextEntityAlignment.BOTTOM_LEFT
                 _text(msp, w.number, x, w.start[1] + 0.03, layer="WIRENO", align=align)
+        _draw_terminals(msp, rung.terminals)
         for s in rung.symbols:
             lines = textwrap.wrap(s.description, DESC_WRAP[sheet.io_type])[:2]
             lines += [""] * (2 - len(lines))
@@ -165,6 +167,25 @@ def _draw_rungs(msp, sheet: Sheet) -> None:
                                    dxfattribs={"layer": "SYMS"})
             ref.add_auto_attribs({"TAG1": s.tag, "DESC1": lines[0], "DESC2": lines[1],
                                   **s.attrs})
+
+
+def _draw_terminals(msp, terminals) -> None:
+    """Terminal blocks. Ladder terminals are labelled TB1-5; on power branches
+    each terminal shows its number and the strip name is written once per group."""
+    groups_seen = set()
+    for t in terminals:
+        if t.vertical:
+            ref = msp.add_blockref(block_name("TERM_V"), (t.x, t.y),
+                                   dxfattribs={"layer": "TERMS"})
+            ref.add_auto_attribs({"TERM": t.number})
+            if t.y not in groups_seen:          # strip name left of the first phase
+                groups_seen.add(t.y)
+                _text(msp, t.strip, t.x - 0.08, t.y, h=0.05, layer="TERMS",
+                      align=TextEntityAlignment.MIDDLE_RIGHT)
+        else:
+            ref = msp.add_blockref(block_name("TERM_H"), (t.x, t.y),
+                                   dxfattribs={"layer": "TERMS"})
+            ref.add_auto_attribs({"TERM": f"{t.strip}-{t.number}"})
 
 
 # ---- Power sheets -------------------------------------------------------
@@ -199,7 +220,7 @@ def _draw_branches(msp, sheet: Sheet) -> None:
             if not w.number:
                 continue
             # Vertical wire: number reads up the wire, just left of it.
-            mid_y = (w.start[1] + w.end[1]) / 2
+            mid_y = w.label_at if w.label_at is not None else (w.start[1] + w.end[1]) / 2
             t = msp.add_text(w.number, height=TXT_H, rotation=90,
                              dxfattribs={"layer": "WIRENO"})
             t.set_placement((w.start[0] - 0.045, mid_y),
@@ -208,6 +229,7 @@ def _draw_branches(msp, sheet: Sheet) -> None:
                 _text(msp, b.motor.wire_size, b.x + 0.38, mid_y, h=0.06,
                       layer="TEXT", align=TextEntityAlignment.MIDDLE_LEFT)
                 wire_size_done = True
+        _draw_terminals(msp, b.terminals)
         for s in b.symbols:
             ref = msp.add_blockref(block_name(s.symbol), (s.x, s.y),
                                    dxfattribs={"layer": "SYMS"})

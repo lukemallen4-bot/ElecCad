@@ -22,6 +22,8 @@ class IOPoint:
     slot: int           # PLC slot / module number
     point: int          # bit on the module, 0-15
     address: str = ""   # PLC address; generated if left blank
+    strip: str = ""     # terminal strip override; blank = project default
+    location: str = ""  # FIELD or PANEL; blank = default for the device type
 
 
 @dataclass
@@ -41,6 +43,8 @@ class Motor:
     starter: str = "VFD"  # "VFD", "DOL" (contactor + overload) or "NONE"
     disc_tag: str = ""    # field disconnect tag; "" = none, "AUTO" = generate (DS101)
     disc_rating: str = "" # e.g. 30A
+    starter_loc: str = "PANEL"  # where the VFD/starter is mounted: PANEL or FIELD
+    strip: str = ""       # power terminal strip override; blank = project default
 
 
 @dataclass
@@ -50,6 +54,20 @@ class Wire:
     end: tuple[float, float]
     from_ref: str                   # e.g. PB101:2
     to_ref: str                     # e.g. SLOT1:0
+    label_at: float | None = None   # where along the wire to put its number (optional)
+
+
+@dataclass
+class Terminal:
+    """A terminal on a strip, where a wire crosses between panel and field."""
+    strip: str                      # e.g. TB1
+    x: float
+    y: float
+    vertical: bool                  # True on power branches, False on ladder rungs
+    wire_number: str
+    panel_side: str                 # what lands on the panel side, e.g. SLOT1:0
+    field_side: str                 # what lands on the field side, e.g. PB100:2
+    number: str = ""                # filled in by terminals.py
 
 
 @dataclass
@@ -69,6 +87,7 @@ class Rung:
     io: IOPoint | None = None
     symbols: list[PlacedSymbol] = field(default_factory=list)
     wires: list[Wire] = field(default_factory=list)
+    terminals: list[Terminal] = field(default_factory=list)
 
 
 @dataclass
@@ -79,6 +98,7 @@ class Branch:
     motor: Motor
     symbols: list[PlacedSymbol] = field(default_factory=list)
     wires: list[Wire] = field(default_factory=list)
+    terminals: list[Terminal] = field(default_factory=list)
 
 
 @dataclass
@@ -106,6 +126,10 @@ class Project:
     wire_format: str = "{line}"     # wire number format; {line} = line reference
     power_wire_format: str = "{line}{phase}"   # e.g. 102L1, 102T1
     supply: str = "480VAC 3PH 60HZ"
+    strip_inputs: str = "TB1"       # default terminal strips ("" = no terminals)
+    strip_outputs: str = "TB2"
+    strip_power: str = "TBP"
+    terminal_numbering: str = "sequential"   # "sequential" or "wire"
     sheets: list[Sheet] = field(default_factory=list)
 
     def to_dict(self) -> dict:

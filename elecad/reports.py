@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 
 from .model import Project
+from .terminals import all_terminals
 
 
 def write_wire_list(project: Project, out_dir: Path) -> Path:
@@ -81,4 +82,25 @@ def write_xref_report(rows, out_dir: Path) -> Path | None:
             w.writerow([r.tag, r.kind, r.child_sheet, r.child_ref,
                         r.parent or "NOT ON DRAWINGS", r.parent_sheet or "",
                         r.parent_ref or ""])
+    return path
+
+
+def write_terminal_report(project: Project, out_dir: Path) -> Path | None:
+    """One row per terminal, grouped by strip, in terminal order."""
+    rows = all_terminals(project)
+    if not rows:
+        return None
+
+    def order(r):
+        _, _, t = r
+        return (t.strip, int(t.number) if t.number.isdigit() else 0, t.number)
+
+    path = out_dir / "terminal_report.csv"
+    with path.open("w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["STRIP", "TERMINAL", "WIRE NO", "PANEL SIDE", "FIELD SIDE",
+                    "SHEET", "LINE"])
+        for sheet, ref, t in sorted(rows, key=order):
+            w.writerow([t.strip, t.number, t.wire_number, t.panel_side, t.field_side,
+                        sheet, ref])
     return path

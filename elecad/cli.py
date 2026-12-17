@@ -17,7 +17,8 @@ from .dxf_out import write_sheet
 from .layout import INPUT_DEVICES, OUTPUT_DEVICES, build_project
 from .model import IOPoint, Motor, Project
 from .reports import (write_io_report, write_motor_schedule, write_project_json,
-                      write_wire_list, write_xref_report)
+                      write_terminal_report, write_wire_list, write_xref_report)
+from .terminals import number_terminals
 from .xref import build_xrefs
 
 
@@ -32,6 +33,10 @@ def load_io_list(path: Path) -> list[IOPoint]:
             if io_type not in ("DI", "DO"):
                 errors.append(f"row {n}: io_type must be DI or DO, got '{io_type}'")
                 continue
+            loc = row.get("location", "").upper()
+            if loc not in ("", "FIELD", "PANEL"):
+                errors.append(f"row {n}: location must be FIELD or PANEL, got '{loc}'")
+                continue
             if device not in allowed:
                 errors.append(f"row {n}: device '{device}' not valid for {io_type} "
                               f"(use one of {sorted(allowed)})")
@@ -41,6 +46,8 @@ def load_io_list(path: Path) -> list[IOPoint]:
                 io_type=io_type, device=device,
                 slot=int(row["slot"]), point=int(row["point"]),
                 address=row.get("address", ""),
+                strip=row.get("terminal_strip", ""),
+                location=loc,
             ))
     seen = {}
     for p in points:
@@ -80,6 +87,10 @@ def load_motor_list(path: Path) -> list[Motor]:
             if starter not in ("VFD", "DOL", "NONE"):
                 errors.append(f"row {n}: starter must be VFD, DOL or NONE, got '{starter}'")
                 continue
+            loc = row.get("starter_loc", "").upper() or "PANEL"
+            if loc not in ("PANEL", "FIELD"):
+                errors.append(f"row {n}: starter_loc must be PANEL or FIELD, got '{loc}'")
+                continue
             if prot == "MCP" and starter == "NONE":
                 warnings.append(f"{tag}: an MCP has no overload protection; it needs a "
                                 f"listed starter or drive (starter = DOL or VFD)")
@@ -95,6 +106,8 @@ def load_motor_list(path: Path) -> list[Motor]:
                 prot_tag=row.get("prot_tag", ""),
                 disc_tag=_disc_tag(row.get("disconnect", "")),
                 disc_rating=row.get("disc_rating", ""),
+                starter_loc=loc,
+                strip=row.get("terminal_strip", ""),
             ))
     if errors:
         sys.exit("Motor list problems:\n  " + "\n  ".join(errors))
@@ -117,6 +130,13 @@ def load_project(path: Path | None) -> tuple[Project, dict[int, str]]:
         power_wire_format=p.get("power_wire_format", "{line}{phase}"),
         supply=p.get("supply", "480VAC 3PH 60HZ"),
     )
+    t = cfg.get("terminals", {})
+    project.strip_inputs = t.get("inputs", project.strip_inputs)
+    project.strip_outputs = t.get("outputs", project.strip_outputs)
+    project.strip_power = t.get("power", project.strip_power)
+    project.terminal_numbering = t.get("numbering", project.terminal_numbering)
+    if project.terminal_numbering not in ("sequential", "wire"):
+        sys.exit("project.toml: [terminals] numbering must be 'sequential' or 'wire'")
     modules = {int(k): v for k, v in cfg.get("modules", {}).items()}
     return project, modules
 
@@ -139,7 +159,7 @@ def main(argv=None) -> None:
     motors = load_motor_list(args.motors) if args.motors else []
     build_project(project, points, modules, motors)
     xrefs, xref_warnings = build_xrefs(project)
-    for w in xref_warnings:
+    for w in xref_warnings + number_terminals(project):
         print(f"WARNING {w}")
     orphans = sorted({r.tag for r in xrefs if not r.parent})
     if orphans:
@@ -153,6 +173,7 @@ def main(argv=None) -> None:
             _to_dwg(path)
     for path in (write_wire_list(project, args.out), write_io_report(project, args.out),
                  write_motor_schedule(project, args.out), write_xref_report(xrefs, args.out),
+                 write_terminal_report(project, args.out),
                  write_project_json(project, args.out)):
         if path:
             print(f"report: {path.name}")
