@@ -197,10 +197,59 @@ function renderModules() {
   });
 }
 
+// Approximate on-screen colors for the swatches next to each wire color.
+const SWATCH = {
+  BLK: "#111", WHT: "#f4f4f4", RED: "#e03131", BLU: "#1c6ef2", GRN: "#2f9e44", YEL: "#f5d90a",
+  ORG: "#f08c00", BRN: "#8b5a2b", GRY: "#999", VIO: "#9c36b5", PNK: "#f783ac",
+  "WHT-BLU": "linear-gradient(90deg,#f4f4f4 60%,#1c6ef2 60%)",
+  "GRN-YEL": "linear-gradient(90deg,#2f9e44 60%,#f5d90a 60%)",
+  "RED-WHT": "linear-gradient(90deg,#e03131 60%,#f4f4f4 60%)",
+};
+
+function renderWires() {
+  const W = S.schema.wires, w = S.data.wires;
+  const mode = $("#wireMode");
+  mode.innerHTML = "";
+  for (const m of W.modes) mode.add(new Option(m, m));
+  mode.value = w.mode;
+  mode.onchange = () => { w.mode = mode.value; renderWires(); changed(); };
+  const tb = $("#wiresTable tbody");
+  tb.innerHTML = "";
+  const off = w.mode === "all white";
+  for (const t of W.types) {
+    const tr = document.createElement("tr");
+    const name = document.createElement("td");
+    name.textContent = t.label;
+    tr.append(name);
+    for (const [suffix, opts] of [["color", W.colors], ["awg", W.gauges]]) {
+      const key = `${t.key}_${suffix}`;
+      const td = document.createElement("td");
+      const sel = document.createElement("select");
+      for (const o of opts) sel.add(new Option(suffix === "awg" ? o + " AWG" : o, o));
+      if (!opts.includes(w[key])) sel.add(new Option(w[key], w[key]));   // keep an odd value visible
+      sel.value = w[key];
+      sel.dataset.section = "wires";
+      sel.dataset.name = key;
+      sel.onchange = () => { w[key] = sel.value; renderWires(); changed(); };
+      if (suffix === "color") {
+        const sw = document.createElement("span");
+        sw.className = "swatch";
+        sw.style.background = SWATCH[w[key]] || "transparent";
+        td.append(sw);
+      }
+      td.append(sel);
+      tr.append(td);
+    }
+    tr.classList.toggle("dimmed", off);
+    tb.append(tr);
+  }
+}
+
 function renderProject() {
   renderForm($("#projectForm"), S.schema.project, S.data.project, "project");
   renderForm($("#terminalForm"), S.schema.terminals, S.data.terminals, "terminals");
   renderModules();
+  renderWires();
 }
 
 // ---------- data tables --------------------------------------------------------
@@ -428,7 +477,7 @@ async function validate() {
 
 function markIssues() {
   $$("td.e, td.w").forEach((td) => { td.classList.remove("e", "w"); td.title = ""; });
-  $$(".form .bad, #modulesTable .bad").forEach((i) => { i.classList.remove("bad"); i.title = ""; });
+  $$(".form .bad, #modulesTable .bad, #wiresTable .bad").forEach((i) => { i.classList.remove("bad"); i.title = ""; });
   for (const is of S.issues) {
     if (is.table in TABLE_EL) {
       const td = $(`${TABLE_EL[is.table]} td[data-r="${is.row}"][data-c="${is.field}"]`);
@@ -561,7 +610,7 @@ async function importFile(file) {
   } catch (e) { return toast("Couldn't import " + file.name + ": " + e.message, true); }
 
   if (out.settings) {
-    for (const k of ["project", "terminals"]) Object.assign(S.data[k], out.settings[k]);
+    for (const k of ["project", "terminals", "wires"]) Object.assign(S.data[k], out.settings[k]);
     if (out.settings.modules.length) S.data.modules = out.settings.modules;
     renderProject();
     changed();

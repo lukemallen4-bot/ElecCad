@@ -131,6 +131,7 @@ class Project:
     strip_outputs: str = "TB2"
     strip_power: str = "TBP"
     terminal_numbering: str = "sequential"   # "sequential" or "wire"
+    wires: dict[str, str] = field(default_factory=dict)   # wire colors/gauges (wiretypes.py)
     sheets: list[Sheet] = field(default_factory=list)
 
     def to_dict(self) -> dict:

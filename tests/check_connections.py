@@ -4,16 +4,22 @@
 
 A wire end may also land on another wire (a rung meeting a rail, or a branch
 tapping the 3-phase bus). Also fails if a wire runs straight through a
-terminal instead of stopping at it, or if any wiring is off the WIRES layer or
-has its own color instead of ByLayer.
+terminal instead of stopping at it, or if any wiring is off a wire layer or
+has its own color instead of ByLayer. Wire layers are WIRES (white, when wire
+colors are "all white") or ACE wire-type layers like BLU_18AWG, whose color
+must match the wire color, and every one used must be listed in WD_M WIRELAYS.
 """
 import re
 import sys
 
 import ezdxf
 
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent.parent))
+from elecad.wiretypes import COLORS  # noqa: E402
+
 TOL = 1e-6
 XTERM = re.compile(r"^X[1248]TERM\w\w$")
+WIRE_LAYER = re.compile(r"^[A-Z]+(-[A-Z]+)?_\d+(-0)?AWG$")
 
 
 def check(path: str) -> list[str]:
@@ -26,16 +32,29 @@ def check(path: str) -> list[str]:
                 points.append((a.dxf.insert.x, a.dxf.insert.y))
         if ins.dxf.name in ("HT0EC", "VT0EC"):
             terminals.append((ins.dxf.insert.x, ins.dxf.insert.y))
-    wires = list(msp.query("LINE[layer=='WIRES']"))
+    def is_wire_layer(name):
+        return name == "WIRES" or WIRE_LAYER.match(name) is not None
+
+    wires = [e for e in msp.query("LINE") if is_wire_layer(e.dxf.layer)]
     problems = []
-    for e in msp.query("LINE LWPOLYLINE"):
-        if e.dxf.layer not in ("WIRES", "PLC") and e.dxftype() == "LINE":
-            problems.append(f"line on layer {e.dxf.layer} - wiring must be on WIRES")
+    for e in msp.query("LINE"):
+        if e.dxf.layer != "PLC" and not is_wire_layer(e.dxf.layer):
+            problems.append(f"line on layer {e.dxf.layer} - wiring must be on a wire layer")
     for w in wires:
         if w.dxf.color != 256:          # 256 = ByLayer
             problems.append(f"wire with its own color {w.dxf.color} (should be ByLayer)")
     if "WIRES" in doc.layers and doc.layers.get("WIRES").color != 7:
         problems.append("WIRES layer is not white (7)")
+    used = {w.dxf.layer for w in wires}
+    for name in used - {"WIRES"}:
+        color = name.split("_")[0]
+        if COLORS.get(color) != doc.layers.get(name).color:
+            problems.append(f"layer {name} color {doc.layers.get(name).color} doesn't match {color}")
+    listed = {a.dxf.text for r in msp.query('INSERT[name=="WD_M"]') for a in r.attribs
+              if a.dxf.tag == "WIRELAYS"}
+    listed = set(",".join(listed).split(","))
+    if used - listed:
+        problems.append(f"wire layers missing from WD_M WIRELAYS: {sorted(used - listed)}")
 
     def on_other_wire(x, y, me):
         for w in wires:

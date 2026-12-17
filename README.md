@@ -1,4 +1,4 @@
-# ElecCAD v0.12
+# ElecCAD v0.13
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -248,7 +248,7 @@ ACADE expects. Components also have `LOC` (FIELD for field devices), `INST`,
 
 | block | used for |
 |---|---|
-| `WD_M` | drawing settings at 0,0: `WIRELAYS = WIRES`, `WIRENO_LAY = WIRENO`, reference-based tags/wires, rung spacing, ladder direction |
+| `WD_M` | drawing settings at 0,0: `WIRELAYS` = the wire layers used on that sheet (e.g. `BLU_16AWG,BLU_18AWG,WHT-BLU_16AWG`), `WIRENO_LAY = WIRENO`, reference-based tags/wires, rung spacing, ladder direction |
 | `WD_MLRH` / `WD_MLRV` | ladder master line reference (first line/column number, rung spacing, rung count) |
 | `WD_WNH` / `WD_WNV` | wire numbers (`WIRENO`), inserted on the wire |
 | `HT0EC` / `VT0EC` | terminals (`TAGSTRIP`, `TERM01`); `T0` means the wire number carries through |
@@ -259,7 +259,8 @@ ACADE expects. Components also have `LOC` (FIELD for field devices), `INST`,
 
 1. Add the DXFs to a new ACADE project and open one.
 2. If ACADE offers to update the `WD_M` block, accept. Then check Drawing
-   Properties > Layers to confirm `WIRES` is a wire layer.
+   Properties > Layers to confirm the wire-type layers (`BLU_18AWG` etc.)
+   are wire layers, and that ACADE's Wire Type dialog shows them.
 3. Hover or use Edit Component on a relay contact. It should show its
    parent coil. Run Cross-Reference > Update to see if ACADE agrees with the
    generated `XREF`s.
@@ -349,13 +350,41 @@ CSV --> cli.py --> layout.py --> model.py --> dxf_out.py --> .dxf
 
 ## Layers
 
-BORDER, TITLE, WIRES (white), WIRENO (yellow), SYMS, PLC (cyan), LINENO, TERMS (magenta), TEXT
+BORDER, TITLE, wire-type layers (e.g. BLU_18AWG) or WIRES (white), WIRENO (yellow), SYMS, PLC (cyan), LINENO, TERMS (magenta), TEXT
 
-All wiring (rails, 3-phase bus, rungs, branch legs, COM/VDC supply lines) is
-on **WIRES**, white, with every line ByLayer, the same as AutoCAD Electrical.
-Wire colors mean something in the field (e.g. red 120V control, blue 24VDC,
-green ground), so the drawing never colors wires for looks.
-`tests/check_connections.py` fails if any wiring is off WIRES or has its own color.
+### Wire colors and sizes
+
+Each wire is drawn on a wire-type layer named the way AutoCAD Electrical names
+them, `COLOR_GAUGEAWG` (e.g. `BLU_18AWG`, `WHT-BLU_16AWG`, `BLK_12AWG`), and
+the layer's color is the wire's real color. Every line is ByLayer. The wire list
+(`wire_list.csv`) has COLOR and AWG columns from the same settings, so the
+drawing and the pull list always agree.
+
+![Wire colors and sizes on the Project tab](docs/app_wire_colors.png)
+![Output sheet with DC outputs set to RED 16 AWG](docs/app_wire_colors_sheet.png)
+
+Set them on the Project tab under **Wire colors & sizes** (or `"wires"` in the
+project file, `[wires]` in project.toml):
+
+| wire type | covers | default |
+|---|---|---|
+| +24VDC supply | left rail, +24V feed to input devices and output cards | BLU 16 AWG |
+| 0VDC common | right rail, return from output devices, input card COM | WHT-BLU 16 AWG |
+| DC inputs | input device to the PLC input | BLU 18 AWG |
+| DC outputs | PLC output to the output device | BLU 18 AWG |
+| 3-phase power | L1/L2/L3 bus and motor branches | BLK 12 AWG |
+
+A motor's **Wire size** column (e.g. `#14 AWG`) overrides the 3-phase power
+gauge for that branch, and the branch is labelled with size and color
+(`#14 AWG BLK`). Colors: BLK, WHT, RED, BLU, GRN, YEL, ORG, BRN, GRY, VIO, PNK,
+WHT-BLU, GRN-YEL, RED-WHT. On AutoCAD's black background BLK shows as dark grey,
+and it prints black.
+
+**Wire colors: all white** puts every wire on the single white `WIRES` layer
+instead, exactly as before v0.13. Colors are only ever used for real meaning,
+never decoration. `tests/check_connections.py` fails if any wiring is off a wire
+layer, has its own color, sits on a layer whose color doesn't match its name, or
+isn't listed in `WD_M` `WIRELAYS`.
 
 ## Roadmap
 
@@ -371,12 +400,13 @@ green ground), so the drawing never colors wires for looks.
 - [x] v0.8: ACADE conventions: H/V family block names, TAG1/TAG2/FAMILY parent-child
   attributes, WD_M, WD_MLRH/V, WD_WNH/V wire numbers, HT0/VT0 terminals, PLCIO points, WDDOT
 - [ ] Verify in ACADE and adjust (MLR attributes, separate OL symbol)
-- [ ] Wire-type layers from data (ACADE wire types, e.g. BLU_18AWG): +24VDC blue,
-  COM white/light blue, 120V control red, ground green; set per rail/rung by voltage and gauge
 - [x] v0.9: Browser interface: editable tables, live checks, Excel paste, import, previews, project files
 - [x] v0.10: PDF drawing set (11x17, 1:1, black & white or color) from the app or `--pdf`
 - [x] v0.11: Online version on GitHub Pages: runs in the browser, nothing to install
 - [x] v0.12: Example project button; click a device on a sheet to edit its row
+- [x] v0.13: Wire-type layers (ACE style, e.g. BLU_18AWG) with color and AWG per wire type;
+  color and AWG in the wire list; motor wire size sets its branch gauge
+- [ ] 120V control and ground wire types, once control sheets and ground wiring are drawn
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically
 - [ ] Field device power/common terminals (+24V, 0V) and terminal strip layout sheets
 - [ ] Control sheets (E-stop strings, relay logic) using the same cross-referencing

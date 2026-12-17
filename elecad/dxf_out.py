@@ -17,11 +17,13 @@ from .layout import GEO, last_rung_y, supply_y
 from .power_layout import PGEO, phase_xs
 from .model import Project, Sheet
 from . import ace
+from . import wiretypes as WT
 from .symbols import INVISIBLE, ensure_block, ensure_dot
 
-# All wiring (rails, bus, rungs, branch legs, supply lines) is on WIRES, in
-# white, with every line ByLayer, the same as AutoCAD Electrical's default.
-# Colors are left for real meaning (e.g. wire types), never decoration.
+# Wiring is drawn on wire-type layers named the ACE way (BLU_18AWG), whose
+# color is the wire's real color (wiretypes.py), or all on the white WIRES
+# layer when the project's wire colors are set to "all white". Every line is
+# ByLayer. Colors are only ever used for real meaning, never decoration.
 LAYERS = {            # name: AutoCAD color index
     "BORDER": 7,
     "TITLE": 7,
@@ -99,7 +101,7 @@ def _draw_wd_m(msp, project: Project, sheet: Sheet) -> None:
         "WIREMODE": "R",
         "WIREFMT": "%N",
         "WINC": "1",
-        "WIRELAYS": "WIRES",                    # rails, bus and rungs are all on WIRES
+        "WIRELAYS": "WIRES",                    # replaced with the layers used (write_sheet)
         "WIRENO_LAY": "WIRENO",
         "XREFFMT": "%N",
         "ALT_XREFFMT": "%N",                    # our references already carry the sheet
@@ -194,11 +196,16 @@ def _draw_title(msp, project: Project, sheet: Sheet, total: int) -> None:
     })
 
 
-def _draw_rails(msp, sheet: Sheet) -> None:
+def _wire_layer(msp, project: Project, key: str, motor=None) -> str:
+    return WT.ensure_layer(msp.doc, WT.layer_for(project, key, motor))
+
+
+def _draw_rails(msp, project: Project, sheet: Sheet) -> None:
     top, bottom = GEO["rail_top_y"], last_rung_y() - 0.2
     lx, rx = GEO["left_rail_x"], GEO["right_rail_x"]
-    msp.add_line((lx, top), (lx, bottom), dxfattribs={"layer": "WIRES"})
-    msp.add_line((rx, top), (rx, bottom), dxfattribs={"layer": "WIRES"})
+    pos, com = _wire_layer(msp, project, "dc_pos"), _wire_layer(msp, project, "dc_com")
+    msp.add_line((lx, top), (lx, bottom), dxfattribs={"layer": pos})
+    msp.add_line((rx, top), (rx, bottom), dxfattribs={"layer": com})
     _text(msp, "+24VDC", lx, top + 0.08, h=0.09, layer="TEXT",
           align=TextEntityAlignment.BOTTOM_CENTER)
     _text(msp, "0VDC", rx, top + 0.08, h=0.09, layer="TEXT",
@@ -207,12 +214,12 @@ def _draw_rails(msp, sheet: Sheet) -> None:
     # Supply to the card: +24V feeds output cards, inputs return to 0V.
     y = supply_y()
     if sheet.io_type == "DI":
-        msp.add_line((GEO["module_right_x"], y), (rx, y), dxfattribs={"layer": "WIRES"})
+        msp.add_line((GEO["module_right_x"], y), (rx, y), dxfattribs={"layer": com})
         ref = msp.add_blockref(ensure_block(msp.doc, "PLC_COM"), (GEO["module_right_x"], y),
                                dxfattribs={"layer": "PLC"})
         ref.add_auto_attribs({"TERM01": "COM"})
     else:
-        msp.add_line((lx, y), (GEO["module_left_x"], y), dxfattribs={"layer": "WIRES"})
+        msp.add_line((lx, y), (GEO["module_left_x"], y), dxfattribs={"layer": pos})
         ref = msp.add_blockref(ensure_block(msp.doc, "PLC_VDC"), (GEO["module_left_x"], y),
                                dxfattribs={"layer": "PLC"})
         ref.add_auto_attribs({"TERM01": "VDC"})
@@ -248,13 +255,14 @@ def _draw_module(msp, sheet: Sheet) -> None:
                   align=TextEntityAlignment.MIDDLE_RIGHT)
 
 
-def _draw_rungs(msp, sheet: Sheet) -> None:
+def _draw_rungs(msp, project: Project, sheet: Sheet) -> None:
     for i, rung in enumerate(sheet.rungs):
         if i:   # the first line reference is the WD_MLRH block itself
             _text(msp, str(rung.line_ref), GEO["left_rail_x"] - 0.3, rung.y,
                   layer="LINENO", align=TextEntityAlignment.MIDDLE_RIGHT)
         for w in rung.wires:
-            msp.add_line(w.start, w.end, dxfattribs={"layer": "WIRES"})
+            layer = _wire_layer(msp, project, WT.classify(sheet, w))
+            msp.add_line(w.start, w.end, dxfattribs={"layer": layer})
             if w.number and w.show_label:
                 # Wire number block on the wire, near the PLC card.
                 x = w.end[0] - 0.45 if sheet.io_type == "DI" else w.start[0] + 0.45
@@ -294,8 +302,9 @@ def _dot(msp, x, y, layer="WIRES"):
 
 def _draw_bus(msp, project: Project, sheet: Sheet) -> None:
     x0, x1 = PGEO["bus_left_x"], PGEO["bus_right_x"]
+    bus = _wire_layer(msp, project, "power")
     for y, name in zip(PGEO["bus_y"], ("L1", "L2", "L3")):
-        msp.add_line((x0, y), (x1, y), dxfattribs={"layer": "WIRES"})
+        msp.add_line((x0, y), (x1, y), dxfattribs={"layer": bus})
         _text(msp, name, x0 - 0.08, y, layer="TEXT", align=TextEntityAlignment.MIDDLE_RIGHT)
     top = PGEO["bus_y"][0] + 0.12
     _text(msp, f"{project.supply}  {sheet.bus_from}", x0, top, h=0.08, layer="TEXT")
@@ -304,23 +313,28 @@ def _draw_bus(msp, project: Project, sheet: Sheet) -> None:
               align=TextEntityAlignment.TOP_RIGHT)
 
 
-def _draw_branches(msp, sheet: Sheet) -> None:
+def _draw_branches(msp, project: Project, sheet: Sheet) -> None:
     for i, b in enumerate(sheet.branches):
         if i:   # the first column reference is the WD_MLRV block itself
             _text(msp, str(b.col_ref), b.x, PGEO["col_ref_y"], layer="LINENO",
                   align=TextEntityAlignment.BOTTOM_CENTER)
+        layer = _wire_layer(msp, project, "power", b.motor)
         for x, y in zip(phase_xs(b.x), PGEO["bus_y"]):
-            _dot(msp, x, y)
+            _dot(msp, x, y, layer)
+        size = b.motor.wire_size
+        if WT.by_type(project):          # e.g. "#12 AWG BLK"
+            color, awg = WT.spec(project, "power", b.motor)
+            size = f"#{awg} AWG {color}"
         wire_size_done = False
         for w in b.wires:
-            msp.add_line(w.start, w.end, dxfattribs={"layer": "WIRES"})
+            msp.add_line(w.start, w.end, dxfattribs={"layer": layer})
             if not (w.number and w.show_label):
                 continue
             # Vertical wire: number reads up the wire, just left of it.
             mid_y = (w.start[1] + w.end[1]) / 2
             _wire_number(msp, w.number, w.start[0], mid_y, vertical=True)
-            if not wire_size_done and b.motor.wire_size:
-                _text(msp, b.motor.wire_size, b.x + 0.38, mid_y, h=0.06,
+            if not wire_size_done and size:
+                _text(msp, size, b.x + 0.38, mid_y, h=0.06,
                       layer="TEXT", align=TextEntityAlignment.MIDDLE_LEFT)
                 wire_size_done = True
         _draw_terminals(msp, b.terminals)
@@ -332,6 +346,16 @@ def _draw_branches(msp, sheet: Sheet) -> None:
             _insert_symbol(msp, s, extra)
 
 
+def _set_wire_layers(msp) -> None:
+    """Tell ACE (WD_M's WIRELAYS) which layers on this sheet are wire layers."""
+    layers = sorted({e.dxf.layer for e in msp.query("LINE")
+                     if e.dxf.layer == "WIRES" or e.dxf.layer.endswith("AWG")})
+    for ref in msp.query('INSERT[name=="WD_M"]'):
+        for a in ref.attribs:
+            if a.dxf.tag == "WIRELAYS":
+                a.dxf.text = ",".join(layers) or "WIRES"
+
+
 def write_sheet(project: Project, sheet: Sheet, out_dir: Path) -> Path:
     doc = _new_doc()
     msp = doc.modelspace()
@@ -340,11 +364,12 @@ def write_sheet(project: Project, sheet: Sheet, out_dir: Path) -> Path:
     _draw_ladder_ref(msp, sheet)
     if sheet.kind == "power":
         _draw_bus(msp, project, sheet)
-        _draw_branches(msp, sheet)
+        _draw_branches(msp, project, sheet)
     else:
-        _draw_rails(msp, sheet)
+        _draw_rails(msp, project, sheet)
         _draw_module(msp, sheet)
-        _draw_rungs(msp, sheet)
+        _draw_rungs(msp, project, sheet)
+    _set_wire_layers(msp)
     path = out_dir / f"{project.drawing_prefix}-{sheet.number:03d}.dxf"
     doc.saveas(path)
     return path

@@ -29,6 +29,7 @@ from pathlib import Path
 
 from .layout import INPUT_DEVICES, OUTPUT_DEVICES, build_project
 from .model import IOPoint, Motor, Project
+from . import wiretypes as WT
 
 FILE_SUFFIX = ".eccad.json"
 
@@ -58,7 +59,8 @@ MOTOR_COLUMNS = [
     _col("prot_tag", "Prot. tag", width=70, hint="blank = auto (CB101 / FU101 / MCP101)"),
     _col("disconnect", "Field disc.", width=70, hint="Y = auto tag (DS101), blank = none, or a tag"),
     _col("disc_rating", "Disc. rating", width=60),
-    _col("wire_size", "Wire size", width=70),
+    _col("wire_size", "Wire size", width=70,
+         hint="e.g. #12 AWG; blank = the 3-phase power gauge on the Project tab"),
     _col("terminal_strip", "Strip", width=55, hint="override the power strip for this branch"),
 ]
 
@@ -102,6 +104,8 @@ SCHEMA = {
     "project": PROJECT_FIELDS,
     "terminals": TERMINAL_FIELDS,
     "devices": {"DI": sorted(INPUT_DEVICES), "DO": sorted(OUTPUT_DEVICES)},
+    "wires": {"modes": WT.MODES, "colors": list(WT.COLORS), "gauges": WT.GAUGES,
+              "types": [{"key": k, "label": label} for k, label, _, _ in WT.TYPES]},
 }
 
 
@@ -109,6 +113,7 @@ def empty_project() -> dict:
     return {
         "project": {f["name"]: f["default"] for f in PROJECT_FIELDS},
         "terminals": {f["name"]: f["default"] for f in TERMINAL_FIELDS},
+        "wires": WT.defaults(),
         "modules": [],
         "motors": [],
         "io": [],
@@ -120,6 +125,8 @@ def normalize(data: dict) -> dict:
     out = empty_project()
     out["project"].update({k: str(v) for k, v in data.get("project", {}).items()})
     out["terminals"].update({k: str(v) for k, v in data.get("terminals", {}).items()})
+    out["wires"].update({k: str(v).strip().upper() if k != "mode" else str(v)
+                         for k, v in data.get("wires", {}).items() if str(v).strip()})
     out["modules"] = [{"slot": str(m.get("slot", "")), "catalog": str(m.get("catalog", ""))}
                       for m in data.get("modules", [])]
     for table, cols in (("motors", MOTOR_COLUMNS), ("io", IO_COLUMNS)):
@@ -191,6 +198,7 @@ def settings_from_toml(text: str) -> dict:
     data = empty_project()
     data["project"].update({k: str(v) for k, v in cfg.get("project", {}).items()})
     data["terminals"].update({k: str(v) for k, v in cfg.get("terminals", {}).items()})
+    data["wires"].update({k: str(v) for k, v in cfg.get("wires", {}).items()})
     data["modules"] = [{"slot": str(k), "catalog": str(v)}
                        for k, v in cfg.get("modules", {}).items()]
     return data
@@ -200,7 +208,7 @@ def settings_from_toml(text: str) -> dict:
 
 @dataclass
 class Issue:
-    table: str          # "motors", "io", "project", "terminals", "modules"
+    table: str          # "motors", "io", "project", "terminals", "wires", "modules"
     row: int            # row index in that table (-1 = not a row)
     field: str          # column name ("" = whole row)
     level: str          # "error" (blocks generating) or "warning"
@@ -234,6 +242,16 @@ def validate(data: dict) -> list[Issue]:
         except (KeyError, IndexError, ValueError):
             add(Issue("project", -1, key, "error",
                       "unknown placeholder; use {line} (and {phase} for power)"))
+    w = data["wires"]
+    if w["mode"] not in WT.MODES:
+        add(Issue("wires", -1, "mode", "error", "must be " + " or ".join(WT.MODES)))
+    for key, label, _, _ in WT.TYPES:
+        if w[f"{key}_color"] not in WT.COLORS:
+            add(Issue("wires", -1, f"{key}_color", "error",
+                      f"{label}: unknown color; use one of " + ", ".join(WT.COLORS)))
+        if w[f"{key}_awg"] not in WT.GAUGES:
+            add(Issue("wires", -1, f"{key}_awg", "error",
+                      f"{label}: unknown gauge; use one of " + ", ".join(WT.GAUGES)))
     module_slots = set()
     for i, m in enumerate(data["modules"]):
         if not _is_int(m["slot"]):
@@ -273,6 +291,9 @@ def validate(data: dict) -> list[Issue]:
             add(Issue("motors", i, "hp", "warning", "HP is blank"))
         if not r["rating"]:
             add(Issue("motors", i, "rating", "warning", "protection rating is blank"))
+        if r["wire_size"] and not WT.gauge_from_text(r["wire_size"]):
+            add(Issue("motors", i, "wire_size", "warning",
+                      "gauge not recognised; the branch uses the 3-phase power gauge"))
 
     # I/O
     points: dict[tuple, int] = {}
@@ -338,6 +359,7 @@ def to_models(data: dict) -> tuple[Project, dict[int, str], list[IOPoint], list[
         supply=p["supply"],
         strip_inputs=t["inputs"], strip_outputs=t["outputs"], strip_power=t["power"],
         terminal_numbering=t["numbering"] or "sequential",
+        wires=dict(data["wires"]),
     )
     modules = {int(m["slot"]): m["catalog"] for m in data["modules"] if _is_int(m["slot"])}
     points = [IOPoint(

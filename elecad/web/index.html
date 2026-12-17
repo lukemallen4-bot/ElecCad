@@ -53,6 +53,20 @@
         </table>
         <button id="addModule" class="small">+ Add module</button>
       </div>
+      <div class="card">
+        <h2>Wire colors &amp; sizes</h2>
+        <p class="hint">Each wire is drawn on an AutoCAD Electrical wire-type layer (e.g. BLU_18AWG)
+          in its color, and the wire list shows color and AWG. A motor's Wire size column
+          overrides the 3-phase power AWG for that branch.</p>
+        <div class="form">
+          <label for="wireMode">Wire colors</label>
+          <select id="wireMode" data-section="wires" data-name="mode"></select>
+        </div>
+        <table class="grid small" id="wiresTable">
+          <thead><tr><th>Wire type</th><th>Color</th><th>AWG</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
     </div>
   </section>
 
