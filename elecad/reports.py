@@ -35,11 +35,11 @@ def write_motor_schedule(project: Project, out_dir: Path) -> Path | None:
     path = out_dir / "motor_schedule.csv"
     with path.open("w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["MOTOR", "DESCRIPTION", "HP", "FLA", "VOLTS", "DRIVE", "DRIVE MODEL",
+        w.writerow(["MOTOR", "DESCRIPTION", "HP", "FLA", "VOLTS", "STARTER", "DRIVE / STARTER", "MODEL",
                     "PROTECTION", "RATING", "WIRE SIZE", "SHEET", "COLUMN"])
         for sheet, b in rows:
             m = b.motor
-            w.writerow([m.motor_tag, m.description, m.hp, m.fla, m.volts, m.drive_tag,
+            w.writerow([m.motor_tag, m.description, m.hp, m.fla, m.volts, m.starter, m.drive_tag,
                         m.drive_model, m.prot_tag, m.rating, m.wire_size,
                         sheet.number, b.col_ref])
     return path

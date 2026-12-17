@@ -5,9 +5,9 @@ Each branch hangs off a 3-phase bus across the top of the sheet:
     L1 ──●───────────
     L2 ──┼──●────────      bus
     L3 ──┼──┼──●─────
-         CB / FU           protection   (TAG, rating)
+         CB / FU / MCP     protection   (TAG, rating)
          │  │  │  102L1..  wire numbers
-         VFD               drive        (tag, model, HP)
+         VFD or DOL        starter      (tag, model, HP)   - left out if NONE
          │  │  │  102T1..
          (M)               motor        (tag, HP, FLA) + ground
 
@@ -57,7 +57,8 @@ def build_power_sheets(project: Project, motors: list[Motor], first_sheet: int) 
     for n, chunk in enumerate(chunks):
         sheet = Sheet(
             number=sheet_no,
-            title=f"MOTOR POWER - {chunk[0].motor_tag} TO {chunk[-1].motor_tag}",
+            title=(f"MOTOR POWER - {chunk[0].motor_tag}" if len(chunk) == 1 else
+                   f"MOTOR POWER - {chunk[0].motor_tag} TO {chunk[-1].motor_tag}"),
             kind="power",
             bus_from=("FROM MAIN DISCONNECT" if n == 0 else f"FROM SHEET {sheet_no - 1}"),
             bus_to=(f"TO SHEET {sheet_no + 1}" if n < len(chunks) - 1 else ""),
@@ -72,20 +73,29 @@ def build_power_sheets(project: Project, motors: list[Motor], first_sheet: int) 
     return sheet_no
 
 
+PROTECTION_SYMBOL = {"CB": "CB3", "FU": "FU3", "MCP": "MCP3"}
+STARTER_SYMBOL = {"VFD": "VFD", "DOL": "DOL"}     # NONE draws nothing
+STARTER_PREFIX = {"VFD": "VFD", "DOL": "MS"}      # for auto tags
+
+
 def _fill_branch(b: Branch, project: Project) -> None:
     m, cx = b.motor, b.x
+    num = _number(m.motor_tag)
     if not m.prot_tag:
-        m.prot_tag = f"{m.protection}{_number(m.motor_tag)}"
+        m.prot_tag = f"{m.protection}{num}"
+    if m.starter != "NONE" and not m.drive_tag:
+        m.drive_tag = f"{STARTER_PREFIX[m.starter]}{num}"
     xs = phase_xs(cx)
 
     py, ph = PGEO["prot_y"], PGEO["prot_half_h"]
     dy, dh = PGEO["drive_y"], PGEO["drive_half_h"]
     my, mc = PGEO["motor_y"], PGEO["motor_conn_dy"]
 
-    b.symbols.append(PlacedSymbol("CB3" if m.protection == "CB" else "FU3", cx, py,
+    b.symbols.append(PlacedSymbol(PROTECTION_SYMBOL[m.protection], cx, py,
                                   m.prot_tag, "", {"RATING": m.rating}))
-    b.symbols.append(PlacedSymbol("VFD", cx, dy, m.drive_tag, "",
-                                  {"MODEL": m.drive_model, "HP": f"{m.hp} HP"}))
+    if m.starter in STARTER_SYMBOL:
+        b.symbols.append(PlacedSymbol(STARTER_SYMBOL[m.starter], cx, dy, m.drive_tag, "",
+                                      {"MODEL": m.drive_model, "HP": f"{m.hp} HP"}))
     b.symbols.append(PlacedSymbol("MOTOR3", cx, my, m.motor_tag, m.description,
                                   {"HP": f"{m.hp} HP", "FLA": f"{m.fla} FLA",
                                    "VOLTS": f"{m.volts}V"}))
@@ -95,6 +105,12 @@ def _fill_branch(b: Branch, project: Project) -> None:
         # Bus tap down to the protection device (part of the bus, no number).
         b.wires.append(Wire("", (x, bus_y), (x, py + ph), f"BUS:{p_in}",
                             f"{m.prot_tag}:{p_in}"))
+        if m.starter == "NONE":
+            # No starter: protection feeds the motor directly.
+            b.wires.append(Wire(fmt.format(line=b.col_ref, phase=p_out),
+                                (x, py - ph), (x, my + mc),
+                                f"{m.prot_tag}:{p_out}", f"{m.motor_tag}:{p_out}"))
+            continue
         # Protection -> drive input.
         b.wires.append(Wire(fmt.format(line=b.col_ref, phase=p_in),
                             (x, py - ph), (x, dy + dh),

@@ -54,28 +54,39 @@ def load_io_list(path: Path) -> list[IOPoint]:
 
 
 def load_motor_list(path: Path) -> list[Motor]:
-    motors, errors, seen = [], [], set()
+    motors, errors, warnings, seen = [], [], [], set()
     with path.open(newline="", encoding="utf-8-sig") as f:
         for n, row in enumerate(csv.DictReader(f), start=2):
             row = {k.strip().lower(): (v or "").strip() for k, v in row.items()}
             prot = row.get("protection", "CB").upper() or "CB"
-            if prot not in ("CB", "FU"):
-                errors.append(f"row {n}: protection must be CB or FU, got '{prot}'")
+            if prot not in ("CB", "FU", "MCP"):
+                errors.append(f"row {n}: protection must be CB, FU or MCP, got '{prot}'")
                 continue
             tag = row["motor_tag"]
+            drive_tag = row.get("drive_tag", "")
+            # Blank starter column: VFD if a drive tag is given, otherwise none.
+            starter = row.get("starter", "").upper() or ("VFD" if drive_tag else "NONE")
+            if starter not in ("VFD", "DOL", "NONE"):
+                errors.append(f"row {n}: starter must be VFD, DOL or NONE, got '{starter}'")
+                continue
+            if prot == "MCP" and starter == "NONE":
+                warnings.append(f"{tag}: an MCP has no overload protection; it needs a "
+                                f"listed starter or drive (starter = DOL or VFD)")
             if tag in seen:
                 errors.append(f"row {n}: motor tag {tag} is listed twice")
             seen.add(tag)
             motors.append(Motor(
                 motor_tag=tag, description=row.get("description", "").upper(),
                 hp=row.get("hp", ""), fla=row.get("fla", ""),
-                volts=row.get("volts", "480"), drive_tag=row["drive_tag"],
+                volts=row.get("volts", "480"), drive_tag=drive_tag, starter=starter,
                 drive_model=row.get("drive_model", ""), protection=prot,
                 rating=row.get("rating", ""), wire_size=row.get("wire_size", ""),
                 prot_tag=row.get("prot_tag", ""),
             ))
     if errors:
         sys.exit("Motor list problems:\n  " + "\n  ".join(errors))
+    for w in warnings:
+        print(f"WARNING {w}")
     return motors
 
 

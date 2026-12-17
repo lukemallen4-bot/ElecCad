@@ -133,6 +133,27 @@ def draw_cb3(blk):
     _attdef(blk, "RATING", -0.4, -0.05, align=TextEntityAlignment.TOP_RIGHT)
 
 
+def draw_mcp3(blk):
+    """3-pole motor circuit protector (magnetic-only), connections at y = +/-0.3.
+
+    Drawn as a breaker with a magnetic trip element (small box) on each pole,
+    which sets it apart from a thermal-magnetic CB at a glance.
+    """
+    for x in PX:
+        blk.add_line((x, 0.3), (x, 0.2))
+        blk.add_arc((x - 0.02, 0.08), 0.12, -80, 80)
+        blk.add_line((x, -0.04), (x, -0.1))
+        blk.add_lwpolyline([(x - 0.035, -0.1), (x + 0.035, -0.1), (x + 0.035, -0.2),
+                            (x - 0.035, -0.2)], close=True)
+        blk.add_line((x, -0.2), (x, -0.3))
+    x = -0.24
+    while x < 0.36:
+        blk.add_line((x, 0.08), (min(x + 0.035, 0.36), 0.08))
+        x += 0.06
+    _attdef(blk, "TAG1", -0.4, 0.05, align=TextEntityAlignment.BOTTOM_RIGHT)
+    _attdef(blk, "RATING", -0.4, -0.05, align=TextEntityAlignment.TOP_RIGHT)
+
+
 def draw_fu3(blk):
     """3 fuses, connections at y = +/-0.3."""
     for x in PX:
@@ -156,6 +177,30 @@ def draw_vfd(blk):
     _attdef(blk, "TAG1", 0, 0.12, h=0.1, align=TextEntityAlignment.MIDDLE_CENTER)
     _attdef(blk, "MODEL", 0, -0.04, h=0.06, align=TextEntityAlignment.MIDDLE_CENTER)
     _attdef(blk, "HP", 0, -0.17, h=0.06, align=TextEntityAlignment.MIDDLE_CENTER)
+
+
+def draw_dol(blk):
+    """Across-the-line starter: contactor (3 NO) over overload heaters.
+
+    Same footprint and connections as the VFD (y = +/-0.75), so either
+    can sit in the branch without moving anything else.
+    """
+    blk.add_lwpolyline([(-0.5, -0.6), (0.5, -0.6), (0.5, 0.6), (-0.5, 0.6)], close=True)
+    for x in PX:
+        blk.add_line((x, 0.75), (x, 0.42))
+        blk.add_line((x - 0.05, 0.42), (x + 0.05, 0.42))      # contactor NO contact
+        blk.add_line((x - 0.05, 0.34), (x + 0.05, 0.34))
+        blk.add_line((x, 0.34), (x, -0.22))
+        # overload heater element (zig-zag)
+        pts = [(x, -0.22), (x + 0.04, -0.26), (x - 0.04, -0.32), (x + 0.04, -0.38),
+               (x - 0.04, -0.44), (x, -0.48)]
+        blk.add_lwpolyline(pts)
+        blk.add_line((x, -0.48), (x, -0.75))
+    _attdef(blk, "TAG1", -0.56, 0.38, h=0.1, align=TextEntityAlignment.MIDDLE_RIGHT)
+    _attdef(blk, "MODEL", -0.56, 0.22, h=0.06, align=TextEntityAlignment.MIDDLE_RIGHT)
+    _attdef(blk, "HP", -0.56, 0.1, h=0.06, align=TextEntityAlignment.MIDDLE_RIGHT)
+    blk.add_text("OL", height=0.06).set_placement(
+        (-0.56, -0.35), align=TextEntityAlignment.MIDDLE_RIGHT)
 
 
 def draw_motor3(blk):
@@ -184,7 +229,9 @@ def draw_motor3(blk):
 POWER_SYMBOLS = {
     "CB3": draw_cb3,
     "FU3": draw_fu3,
+    "MCP3": draw_mcp3,
     "VFD": draw_vfd,
+    "DOL": draw_dol,
     "MOTOR3": draw_motor3,
 }
 

@@ -1,7 +1,7 @@
-# ElecCAD v0.2
+# ElecCAD v0.3
 
 Generates electrical schematic sheets from CSV lists:
-- **Motor list** -> 3-phase motor power sheets (breaker/fuses -> VFD -> motor)
+- **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> VFD or starter -> motor)
 - **I/O list** -> PLC I/O ladder sheets
 
 The output is DXF, which AutoCAD, AutoCAD Electrical, BricsCAD and others
@@ -39,16 +39,21 @@ ODA File Converter installed.
 | motor_tag | M101 | |
 | description | Conveyor 1 drive | under the motor, wrapped to 2 lines |
 | hp / fla / volts | 5 / 7.6 / 480 | shown at the motor; HP also on the drive |
-| drive_tag | VFD101 | |
-| drive_model | 25B-D010N104 | |
-| protection | CB / FU | 3-pole breaker or 3 fuses |
+| starter | VFD / DOL / NONE | VFD drive, across-the-line starter (contactor + overload), or nothing: motor fed straight from the protection. Blank = VFD if drive_tag is filled in, otherwise NONE |
+| drive_tag | VFD101 | VFD or starter tag; blank = auto (VFD101 / MS101) |
+| drive_model | 25B-D010N104 | drive or contactor catalog number |
+| protection | CB / FU / MCP | 3-pole breaker, 3 fuses, or motor circuit protector |
 | rating | 15A | |
 | wire_size | #12 AWG | noted beside the branch wiring |
 | prot_tag | | blank = auto from motor number (M101 -> CB101 / FU101) |
 
+An MCP is magnetic-only, so it has no overload protection. If a branch
+has `protection = MCP` and `starter = NONE`, the tool prints a warning.
+
 Power sheets hold 4 branches each. Column references follow the sheet
 (sheet 1: 100-103), and wire numbers are `{column}{phase}`: 100L1-100L3 on
-the line side of the drive, 100T1-100T3 on the motor side. You can change the
+the line side of the drive or starter, 100T1-100T3 on the motor side. With
+no starter, the branch only gets T numbers (protection straight to motor). You can change the
 format with `power_wire_format` in `project.toml`.
 
 ## I/O list columns
@@ -92,6 +97,7 @@ BORDER, TITLE, RAILS (red), WIRES (green), WIRENO (yellow), SYMS, PLC (cyan), LI
 
 - [x] v0.1: PLC I/O sheets from CSV, wire numbers, line refs, title block, wire list and I/O reports
 - [x] v0.2: Motor / VFD power sheets, motor schedule
+- [x] v0.3: MCP protection; DOL starter or no starter per branch
 - [ ] Relay coil to contact cross-referencing
 - [ ] Terminal strip reports
 - [ ] Web-based viewer/editor reading `project.json`

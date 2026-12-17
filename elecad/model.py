@@ -32,12 +32,13 @@ class Motor:
     hp: str             # kept as text so "0.5" or "1/2" both work
     fla: str            # full load amps
     volts: str          # e.g. 480
-    drive_tag: str      # e.g. VFD101
-    drive_model: str    # e.g. 25B-D010N104
-    protection: str     # "CB" (breaker) or "FU" (fuses)
+    drive_tag: str      # VFD or starter tag, e.g. VFD101 / MS101
+    drive_model: str    # e.g. 25B-D010N104 or 100-C09D10
+    protection: str     # "CB" (breaker), "FU" (fuses) or "MCP" (motor circuit protector)
     rating: str         # e.g. 15A
     wire_size: str      # e.g. #12 AWG
     prot_tag: str = ""  # breaker/fuse tag; generated if blank
+    starter: str = "VFD"  # "VFD", "DOL" (contactor + overload) or "NONE"
 
 
 @dataclass
