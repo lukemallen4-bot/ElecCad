@@ -1,4 +1,4 @@
-# ElecCAD v0.16
+# ElecCAD v0.17
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -411,6 +411,35 @@ never decoration. `tests/check_connections.py` fails if any wiring is off a wire
 layer, has its own color, sits on a layer whose color doesn't match its name, or
 isn't listed in `WD_M` `WIRELAYS`.
 
+## Title page, sheet index and sheet sections
+
+![Title page](docs/app_title_page.png)
+
+Every drawing set starts with two sheets built from the project data:
+
+- **Sheet 1, title page:** project name, customer, location, panel, then a
+  project data table (power supply, control voltage, PLC platform and
+  modules, motor count and total HP, I/O point counts, drawing set range,
+  drawn by, date) and your **General notes**, numbered. Location, panel and
+  notes are on the Project tab.
+- **Sheet 2, sheet index:** every sheet with its number, drawing number and
+  title. It adds columns when the list gets long.
+
+The other sheets start at fixed numbers, so one section can grow without
+renumbering the rest (Project tab > **Sheet sections**):
+
+| Section | Starts at |
+|---|---|
+| Title page, sheet index | 1, 2 (each can be turned off) |
+| Motor power sheets | 10 |
+| PLC / IO sheets | 70 |
+
+Line and column references stay sheet x 100 + line, so sheet 70 has lines
+7000 to 7015 and wire numbers built from `{line}` become 4 digits. If the
+motor sheets run into the PLC/IO start, ElecCAD stops and says so. Both pages
+draw inside your own title block too, and its Location and Panel fields can
+be mapped (CUSTOMER_LOC and PANEL are matched automatically).
+
 ## Your own title block
 
 ![Title block upload and field matching](docs/app_title_block.png)
@@ -469,6 +498,8 @@ preview; a drawing-area setting comes with the sheet sections in the plan.
 - [x] v0.15: Your own title block uploaded as a DXF, fields filled on every sheet
 - [x] v0.16: Big title blocks at full size (workspace at the title block's size,
   layout spread to fill it, devices 1:1), PDF and previews fitted to 11x17
+- [x] v0.17: Title page and sheet index from the project data; sheet sections
+  (motors at 10, PLC/IO at 70)
 - [ ] Draw transformers, 120V control and safety circuits using your wire types
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically
 - [ ] Field device power/common terminals (+24V, 0V) and terminal strip layout sheets

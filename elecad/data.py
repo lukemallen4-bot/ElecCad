@@ -91,9 +91,22 @@ PROJECT_FIELDS = [
     _col("date", "Date", hint="blank = today"),
     _col("platform", "PLC platform", "select", ["logix", "siemens"], "logix",
          hint="sets auto-generated addresses"),
+    _col("location", "Location", hint="city, state; on the title page"),
+    _col("panel", "Panel", hint="e.g. CP-01"),
     _col("supply", "Power supply", default="480VAC 3PH 60HZ"),
     _col("wire_format", "I/O wire number format", default="{line}", hint="{line} = line reference"),
     _col("power_wire_format", "Power wire number format", default="{line}{phase}"),
+    _col("notes", "General notes", "textarea", hint="one note per line; listed on the title page"),
+]
+
+SECTION_FIELDS = [
+    _col("title_page", "Title page (sheet 1)", "select", ["yes", "no"], "yes",
+         hint="project data and general notes"),
+    _col("sheet_index", "Sheet index (sheet 2)", "select", ["yes", "no"], "yes",
+         hint="every sheet with its drawing number and title"),
+    _col("motors", "Motor sheets start at", "int", default="10"),
+    _col("plc_io", "PLC / IO sheets start at", "int", default="70",
+         hint="line references are sheet x 100, so sheet 70 has lines 7000 to 7015"),
 ]
 
 TERMINAL_FIELDS = [
@@ -108,6 +121,7 @@ SCHEMA = {
     "io": IO_COLUMNS,
     "project": PROJECT_FIELDS,
     "terminals": TERMINAL_FIELDS,
+    "sections": SECTION_FIELDS,
     "devices": {"DI": sorted(INPUT_DEVICES), "DO": sorted(OUTPUT_DEVICES)},
     "title_block_sources": TB.SOURCES,
     "wires": {"modes": WT.MODES, "colors": list(WT.COLORS), "gauges": WT.GAUGES,
@@ -119,6 +133,7 @@ def empty_project() -> dict:
     return {
         "project": {f["name"]: f["default"] for f in PROJECT_FIELDS},
         "terminals": {f["name"]: f["default"] for f in TERMINAL_FIELDS},
+        "sections": {f["name"]: f["default"] for f in SECTION_FIELDS},
         "wires": WT.defaults(),
         "wire_types": [],
         "title_block": {},
@@ -133,6 +148,8 @@ def normalize(data: dict) -> dict:
     out = empty_project()
     out["project"].update({k: str(v) for k, v in data.get("project", {}).items()})
     out["terminals"].update({k: str(v) for k, v in data.get("terminals", {}).items()})
+    out["sections"].update({k: str(v).strip() for k, v in data.get("sections", {}).items()
+                            if str(v).strip()})
     out["wires"].update({k: str(v).strip().upper() if k != "mode" else str(v)
                          for k, v in data.get("wires", {}).items() if str(v).strip()})
     out["wire_types"] = [{"name": str(t.get("name", "")).strip().upper(),
@@ -217,6 +234,7 @@ def settings_from_toml(text: str) -> dict:
     data = empty_project()
     data["project"].update({k: str(v) for k, v in cfg.get("project", {}).items()})
     data["terminals"].update({k: str(v) for k, v in cfg.get("terminals", {}).items()})
+    data["sections"].update({k: str(v) for k, v in cfg.get("sections", {}).items()})
     data["wires"].update({k: str(v) for k, v in cfg.get("wires", {}).items()})
     data["wire_types"] = [{k: str(v) for k, v in t.items()} for t in cfg.get("wire_types", [])]
     data["modules"] = [{"slot": str(k), "catalog": str(v)}
@@ -252,6 +270,19 @@ def validate(data: dict) -> list[Issue]:
     issues: list[Issue] = []
     add = issues.append
 
+    sec = data["sections"]
+    for key in ("title_page", "sheet_index"):
+        if sec[key] not in ("yes", "no"):
+            add(Issue("sections", -1, key, "error", "must be yes or no"))
+    starts = {}
+    for key, label in (("motors", "Motor sheets"), ("plc_io", "PLC / IO sheets")):
+        if not _is_int(sec[key]) or not 3 <= int(sec[key]) <= 999:
+            add(Issue("sections", -1, key, "error", f"{label}: a sheet number from 3 to 999"))
+        else:
+            starts[key] = int(sec[key])
+    if len(starts) == 2 and starts["motors"] >= starts["plc_io"]:
+        add(Issue("sections", -1, "plc_io", "error",
+                  "PLC / IO sheets must start after the motor sheets"))
     t = data["terminals"]
     if t["numbering"] not in ("sequential", "wire"):
         add(Issue("terminals", -1, "numbering", "error", "must be sequential or wire"))
@@ -405,7 +436,8 @@ def to_models(data: dict) -> tuple[Project, dict[int, str], list[IOPoint], list[
         date=p["date"] or date.today().isoformat(), platform=p["platform"] or "logix",
         wire_format=p["wire_format"] or "{line}",
         power_wire_format=p["power_wire_format"] or "{line}{phase}",
-        supply=p["supply"],
+        supply=p["supply"], location=p["location"], panel=p["panel"], notes=p["notes"],
+        sections=dict(data["sections"]),
         strip_inputs=t["inputs"], strip_outputs=t["outputs"], strip_power=t["power"],
         terminal_numbering=t["numbering"] or "sequential",
         wires=dict(data["wires"]),

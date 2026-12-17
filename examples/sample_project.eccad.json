@@ -8,7 +8,10 @@
     "platform": "logix",
     "supply": "480VAC 3PH 60HZ",
     "wire_format": "{line}",
-    "power_wire_format": "{line}{phase}"
+    "power_wire_format": "{line}{phase}",
+    "location": "ANYTOWN, OH",
+    "panel": "CP-01",
+    "notes": "ALL WIRING SHALL BE 600V MTW COPPER UNLESS NOTED.\nFIELD WIRING BY OTHERS.\nVERIFY MOTOR NAMEPLATE DATA BEFORE SETTING OVERLOADS."
   },
   "terminals": {
     "inputs": "TB1",
@@ -439,5 +442,11 @@
       "terminal_strip": "",
       "wire_type": ""
     }
-  ]
+  ],
+  "sections": {
+    "title_page": "yes",
+    "sheet_index": "yes",
+    "motors": "10",
+    "plc_io": "70"
+  }
 }

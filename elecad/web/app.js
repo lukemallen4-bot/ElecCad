@@ -151,6 +151,10 @@ function renderForm(container, fields, obj, section) {
     if (f.type === "select") {
       input = document.createElement("select");
       for (const o of f.options) input.add(new Option(o || "(auto)", o));
+    } else if (f.type === "textarea") {
+      input = document.createElement("textarea");
+      input.rows = 4;
+      input.placeholder = f.hint || "";
     } else {
       input = document.createElement("input");
       input.placeholder = f.default || "";
@@ -405,6 +409,8 @@ async function uploadTitleBlock(file) {
 function renderProject() {
   renderForm($("#projectForm"), S.schema.project, S.data.project, "project");
   renderForm($("#terminalForm"), S.schema.terminals, S.data.terminals, "terminals");
+  S.data.sections = S.data.sections || {};
+  renderForm($("#sectionsForm"), S.schema.sections, S.data.sections, "sections");
   renderModules();
   renderWires();
   renderWireTypes();

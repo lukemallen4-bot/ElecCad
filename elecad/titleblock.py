@@ -38,6 +38,8 @@ SOURCES = {
     "total": "Total sheets",
     "sheet_of": "Sheet n OF m",
     "supply": "Power supply",
+    "location": "Location (city, state)",
+    "panel": "Panel",
     "fixed": "Fixed text",
     "keep": "Leave as drawn",
 }
@@ -52,6 +54,8 @@ _SYNONYMS = {
     "date": ["DATE", "DWGDATE", "DRAWNDATE", "DATEDB", "DATEDRAWN"],
     "drawn_by": ["DRAWNBY", "DRAWN", "DRN", "DRNBY", "BY", "DESIGNER", "DRAFTER"],
     "sheet": ["SHEET", "SHT", "SHEETNO", "SHEETNUM", "SHTNO"],
+    "location": ["LOCATION", "CUSTOMERLOC", "CUSTLOC", "CITY", "CITYST", "SITE", "PLANT"],
+    "panel": ["PANEL", "PANELNO", "PANELNAME", "PANELID", "ENCLOSURE"],
     "total": ["SHEETS", "OF", "TOTAL", "TOTALSHEETS", "SHEETTOTAL", "SHTS"],
 }
 
@@ -264,4 +268,6 @@ def values_for(project, sheet, total: int) -> dict[str, str]:
         "total": str(total),
         "sheet_of": f"{sheet.number} OF {total}",
         "supply": project.supply,
+        "location": project.location,
+        "panel": project.panel,
     }

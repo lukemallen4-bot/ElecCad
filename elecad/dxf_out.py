@@ -20,6 +20,7 @@ from . import ace
 from . import wiretypes as WT
 from . import titleblock as TB
 from .symbols import INVISIBLE, ensure_block, ensure_dot
+from . import cover
 
 # Wiring is drawn on wire-type layers named the ACE way (BLU_18AWG), whose
 # color is the wire's real color (wiretypes.py), or all on the white WIRES
@@ -373,8 +374,17 @@ def write_sheet(project: Project, sheet: Sheet, out_dir: Path) -> Path:
     msp = doc.modelspace()
     _draw_title(msp, project, sheet, len(project.sheets))
     _draw_wd_m(msp, project, sheet)
-    _draw_ladder_ref(msp, sheet)
-    if sheet.kind == "power":
+    if sheet.kind in ("title", "index"):
+        # Drawn inside a block, so ACE never mistakes the table lines for wires.
+        name = "EC_TITLE_PAGE" if sheet.kind == "title" else "EC_SHEET_INDEX"
+        blk = doc.blocks.new(name)
+        (cover.draw_title_page if sheet.kind == "title" else cover.draw_index)(blk, project, sheet)
+        msp.add_blockref(name, (0, 0), dxfattribs={"layer": "TITLE"})
+    else:
+        _draw_ladder_ref(msp, sheet)
+    if sheet.kind in ("title", "index"):
+        pass
+    elif sheet.kind == "power":
         _draw_bus(msp, project, sheet)
         _draw_branches(msp, project, sheet)
     else:
