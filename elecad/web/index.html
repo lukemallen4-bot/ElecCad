@@ -24,6 +24,7 @@
   </div>
   <input type="file" id="fileOpen" accept=".json" hidden>
   <input type="file" id="fileImport" accept=".csv,.txt,.tsv,.xlsx,.toml,.json" hidden>
+  <input type="file" id="fileTitle" accept=".dxf" hidden>
 </header>
 
 <nav class="tabs">
@@ -52,6 +53,22 @@
           <tbody></tbody>
         </table>
         <button id="addModule" class="small">+ Add module</button>
+      </div>
+      <div class="card">
+        <h2>Title block</h2>
+        <p class="hint">Use your own border and title block: upload it as a DXF (in AutoCAD, SAVEAS or
+          WBLOCK to DXF). Its attributes become fields ElecCAD fills on every sheet. It's kept inside the
+          project file.</p>
+        <div class="tbStatus" id="tbStatus"></div>
+        <div class="toolbar tight">
+          <button id="btnTitleUpload">Upload title block (DXF)…</button>
+          <button id="btnTitleBuiltin" hidden>Use the built-in title block</button>
+        </div>
+        <div id="tbWarnings"></div>
+        <table class="grid small" id="tbTable" hidden>
+          <thead><tr><th>Field (tag)</th><th>Fill with</th><th>Text</th></tr></thead>
+          <tbody></tbody>
+        </table>
       </div>
       <div class="card">
         <h2>Wire colors &amp; sizes</h2>

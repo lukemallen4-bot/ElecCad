@@ -157,6 +157,11 @@ select.inline { width: auto; padding: 5px 8px; }
 #wiresTable td:first-child { white-space: nowrap; padding-right: 10px; }
 #wiresTable tr.dimmed td { opacity: 0.45; }
 #wireTypesTable td { white-space: nowrap; }
+.tbStatus { margin: 6px 0 8px; }
+.toolbar.tight { padding: 0; margin-bottom: 8px; }
+#tbWarnings .warning { color: var(--warn); margin: 4px 0; }
+#tbTable td.muted { color: var(--muted); font-size: 12px; padding: 0 8px; }
+#tbTable select { width: auto; min-width: 150px; }
 #wireTypesTable select { width: auto; min-width: 80px; display: inline-block; }
 #wireTypesTable td.muted { color: var(--muted); font-size: 12px; padding: 0 8px; }
 #wiresTable td { white-space: nowrap; }

@@ -70,7 +70,10 @@ def write_io_report(project: Project, out_dir: Path) -> Path:
 def write_project_json(project: Project, out_dir: Path) -> Path:
     """The full model as JSON: what a future editor will load."""
     path = out_dir / "project.json"
-    path.write_text(json.dumps(project.to_dict(), indent=2))
+    d = project.to_dict()
+    if d.get("title_block"):          # the template itself is in the project file, not here
+        d["title_block"] = {k: v for k, v in d["title_block"].items() if k != "dxf"}
+    path.write_text(json.dumps(d, indent=2))
     return path
 
 

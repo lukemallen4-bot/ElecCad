@@ -135,6 +135,7 @@ class Project:
     terminal_numbering: str = "sequential"   # "sequential" or "wire"
     wires: dict[str, str] = field(default_factory=dict)   # wire colors/gauges (wiretypes.py)
     wire_types: list[dict] = field(default_factory=list)  # your own wire types (wiretypes.py)
+    title_block: dict = field(default_factory=dict)       # your own title block (titleblock.py)
     sheets: list[Sheet] = field(default_factory=list)
 
     def to_dict(self) -> dict:

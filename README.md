@@ -1,4 +1,4 @@
-# ElecCAD v0.14
+# ElecCAD v0.15
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -73,6 +73,8 @@ else still works, and the app tells you what to install.
   own, so a click on it goes to the rating instead.)
 
   ![Click a device to edit it](docs/app_click_edit.png)
+- **Your own title block:** Project tab > **Title block** > **Upload title block
+  (DXF)**. See [Your own title block](#your-own-title-block).
 - **Example:** opens a finished sample project as a new, unsaved project.
   Saving it asks for a new file name, so it never overwrites your work.
 - **Sheets tab:** Generate, preview each sheet (fit / 150% / 250%), download
@@ -409,6 +411,32 @@ never decoration. `tests/check_connections.py` fails if any wiring is off a wire
 layer, has its own color, sits on a layer whose color doesn't match its name, or
 isn't listed in `WD_M` `WIRELAYS`.
 
+## Your own title block
+
+![Title block upload and field matching](docs/app_title_block.png)
+
+Upload your company's border and title block as a DXF and every sheet uses it
+instead of the built-in one. In AutoCAD, open the title block and SAVEAS DXF, or
+WBLOCK the title block block to a DXF. DWG files can't be read; the app says so.
+
+- **Fields:** every attribute in it (ATTDEF, or the attributes of an inserted
+  title block) becomes a field. Common tags are matched automatically: PROJECT,
+  CUSTOMER / CLIENT, DWGNO / DWG_NO, SHEET / SHT, OF / SHEETS, DATE, DRAWN_BY,
+  TITLE / DESCRIPTION (sheet title). Change any of them in the table: project
+  name, customer, drawing number, sheet title, date, drawn by, sheet number,
+  total sheets, "n OF m", power supply, fixed text (e.g. a revision letter), or
+  leave as drawn.
+- **Size:** drawn in mm (or clearly too big for inches) is converted to inches.
+  It's centred on the 17 x 11 sheet, and scaled down with a warning if it's
+  bigger than that. A full-paper border and an inset border both line up.
+- **Storage:** the DXF goes inside the project file, compressed, so the project
+  is still one file. `project.json` lists the field mapping but not the DXF.
+- **Use the built-in title block** switches back.
+
+The drawing area doesn't move yet, so a tall title strip or a strip down the
+right side can overlap the rails or bus. Check the preview; a drawing-area
+setting comes with the sheet sections in the plan.
+
 ## Roadmap
 
 - [x] v0.1: PLC I/O sheets from CSV, wire numbers, line refs, title block, wire list and I/O reports
@@ -430,6 +458,7 @@ isn't listed in `WD_M` `WIRELAYS`.
 - [x] v0.13: Wire-type layers (ACE style, e.g. BLU_18AWG) with color and AWG per wire type;
   color and AWG in the wire list; motor wire size sets its branch gauge
 - [x] v0.14: Your own wire types (name, color, AWG), assignable per motor or I/O row
+- [x] v0.15: Your own title block uploaded as a DXF, fields filled on every sheet
 - [ ] Draw transformers, 120V control and safety circuits using your wire types
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically
 - [ ] Field device power/common terminals (+24V, 0V) and terminal strip layout sheets

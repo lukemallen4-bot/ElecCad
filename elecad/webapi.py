@@ -46,6 +46,12 @@ def validate(data_json: str) -> str:
     return json.dumps({"issues": [vars(i) for i in D.validate(json.loads(data_json))]})
 
 
+def title_block(filename: str, content_b64: str) -> str:
+    """Read an uploaded title block DXF: same answer as app.py's /api/titleblock."""
+    from .titleblock import inspect
+    return json.dumps(inspect(filename, base64.b64decode(content_b64)))
+
+
 def import_file(filename: str, content: str) -> str:
     """content is text, or base64 for .xlsx. Same answers as app.py's /api/import."""
     name = filename.lower()

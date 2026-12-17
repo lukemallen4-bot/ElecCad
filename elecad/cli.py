@@ -29,13 +29,13 @@ def gather(args) -> dict:
         name = f.name.lower()
         if name.endswith(".json"):
             loaded = D.load_file(f)
-            for key in ("project", "terminals", "wires", "wire_types", "modules"):
+            for key in ("project", "terminals", "wires", "wire_types", "title_block", "modules"):
                 project[key] = loaded[key]
             project["motors"] += loaded["motors"]
             project["io"] += loaded["io"]
         elif name.endswith(".toml"):
             settings = D.settings_from_toml(f.read_text())
-            for key in ("project", "terminals", "wires", "wire_types", "modules"):
+            for key in ("project", "terminals", "wires", "wire_types", "title_block", "modules"):
                 project[key] = settings[key]
         else:
             blob = f.read_bytes()

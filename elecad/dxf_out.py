@@ -18,6 +18,7 @@ from .power_layout import PGEO, phase_xs
 from .model import Project, Sheet
 from . import ace
 from . import wiretypes as WT
+from . import titleblock as TB
 from .symbols import INVISIBLE, ensure_block, ensure_dot
 
 # Wiring is drawn on wire-type layers named the ACE way (BLU_18AWG), whose
@@ -39,14 +40,17 @@ TXT_H = 0.07
 DESC_WRAP = {"DI": 32, "DO": 26}   # characters per description line
 
 
-def _new_doc():
+def _new_doc(project: Project | None = None):
     doc = ezdxf.new("R2013", setup=True)
     doc.units = ezdxf.units.IN
     doc.header["$INSUNITS"] = 1
     doc.header["$MEASUREMENT"] = 0
     for name, color in LAYERS.items():
         doc.layers.add(name, color=color)
-    _define_title_block(doc)
+    if project is not None and project.title_block.get("dxf"):
+        TB.define(doc, project.title_block)        # your own title block
+    else:
+        _define_title_block(doc)
     _define_wire_number_blocks(doc)
     return doc
 
@@ -185,6 +189,8 @@ def _define_title_block(doc) -> None:
 
 
 def _draw_title(msp, project: Project, sheet: Sheet, total: int) -> None:
+    if project.title_block.get("dxf"):
+        return TB.insert(msp, project.title_block, TB.values_for(project, sheet, total))
     ref = msp.add_blockref("EC_TITLE", (0, 0), dxfattribs={"layer": "TITLE"})
     ref.add_auto_attribs({
         "PROJECT": project.name,
@@ -359,7 +365,7 @@ def _set_wire_layers(msp, extra=()) -> None:
 
 
 def write_sheet(project: Project, sheet: Sheet, out_dir: Path) -> Path:
-    doc = _new_doc()
+    doc = _new_doc(project)
     msp = doc.modelspace()
     _draw_title(msp, project, sheet, len(project.sheets))
     _draw_wd_m(msp, project, sheet)

@@ -45,6 +45,7 @@ async function onlineApi(path, body) {
     case "/api/validate": return E.json("validate", JSON.stringify(body.data));
     case "/api/open": return { data: E.json("normalize", body.text), path: body.new ? null : body.filename };
     case "/api/import": return E.json("import_file", body.filename, body.content);
+    case "/api/titleblock": return E.json("title_block", body.filename, body.content);
     case "/api/generate": return E.json("generate", JSON.stringify(body.data));
     case "/api/example": {
       const res = await fetch("sample_project.eccad.json");
@@ -332,12 +333,82 @@ function addWireType() {
   inputs.at(-1)?.focus();
 }
 
+// ---------- your own title block ----------------------------------------------
+function renderTitleBlock() {
+  const tb = S.data.title_block || {};
+  const has = !!tb.dxf;
+  $("#tbStatus").innerHTML = has
+    ? `Using <b></b> on every sheet.`
+    : "Using the built-in title block.";
+  if (has) $("#tbStatus b").textContent = tb.file || "your title block";
+  $("#btnTitleBuiltin").hidden = !has;
+  $("#btnTitleUpload").textContent = has ? "Replace title block (DXF)…" : "Upload title block (DXF)…";
+  const warn = $("#tbWarnings");
+  warn.innerHTML = "";
+  for (const w of S.tbWarnings || []) {
+    const d = document.createElement("div");
+    d.className = "warning";
+    d.textContent = w;
+    warn.append(d);
+  }
+  const table = $("#tbTable"), body = $("tbody", table);
+  table.hidden = !has || !Object.keys(tb.map || {}).length;
+  body.innerHTML = "";
+  if (!has) return;
+  tb.fixed = tb.fixed || {};
+  for (const tag of Object.keys(tb.map)) {
+    const tr = document.createElement("tr");
+    const name = document.createElement("td");
+    name.textContent = tag;
+    const pick = document.createElement("td");
+    const sel = document.createElement("select");
+    for (const [k, label] of Object.entries(S.schema.title_block_sources)) sel.add(new Option(label, k));
+    sel.value = tb.map[tag];
+    sel.dataset.section = "title_block";
+    sel.dataset.name = tag;
+    sel.onchange = () => { tb.map[tag] = sel.value; renderTitleBlock(); changed(); };
+    pick.append(sel);
+    const fixed = document.createElement("td");
+    if (tb.map[tag] === "fixed") {
+      const inp = document.createElement("input");
+      inp.value = tb.fixed[tag] || "";
+      inp.placeholder = "text for every sheet";
+      inp.oninput = () => { tb.fixed[tag] = inp.value; changed(); };
+      fixed.append(inp);
+    } else {
+      fixed.className = "muted";
+      fixed.textContent = tb.map[tag] === "keep" ? (S.tbDefaults?.[tag] ?? "as drawn") : "";
+    }
+    tr.append(name, pick, fixed);
+    body.append(tr);
+  }
+}
+
+async function uploadTitleBlock(file) {
+  if (!/\.dxf$/i.test(file.name)) {
+    return toast(/\.dwg$/i.test(file.name)
+      ? "That's a DWG. In AutoCAD use SAVEAS and pick DXF, then upload the DXF"
+      : "Upload the title block as a .dxf file", true);
+  }
+  try {
+    const out = await api("/api/titleblock", { filename: file.name, content: await readFile(file, true) });
+    S.data.title_block = { file: out.file, dxf: out.dxf, map: out.map, fixed: {} };
+    S.tbWarnings = out.warnings;
+    S.tbDefaults = Object.fromEntries(out.fields.map((f) => [f.tag, f.default]));
+    renderTitleBlock();
+    changed();
+    const n = out.fields.length;
+    toast(`Title block loaded: ${n} field${n === 1 ? "" : "s"} found. Generate to see it on the sheets`);
+  } catch (e) { toast("Couldn't use that title block: " + e.message, true); }
+}
+
 function renderProject() {
   renderForm($("#projectForm"), S.schema.project, S.data.project, "project");
   renderForm($("#terminalForm"), S.schema.terminals, S.data.terminals, "terminals");
   renderModules();
   renderWires();
   renderWireTypes();
+  renderTitleBlock();
 }
 
 // ---------- data tables --------------------------------------------------------
@@ -1040,6 +1111,14 @@ async function init() {
   $("#btnOpen").onclick = () => $("#fileOpen").click();
   $("#btnExample").onclick = loadExample;
   $("#addWireType").onclick = addWireType;
+  $("#btnTitleUpload").onclick = () => $("#fileTitle").click();
+  $("#fileTitle").onchange = (e) => { if (e.target.files[0]) uploadTitleBlock(e.target.files[0]); e.target.value = ""; };
+  $("#btnTitleBuiltin").onclick = () => {
+    S.data.title_block = {};
+    S.tbWarnings = [];
+    renderTitleBlock();
+    changed();
+  };
   $("#btnImport").onclick = () => $("#fileImport").click();
   $("#fileOpen").onchange = (e) => { if (e.target.files[0]) openFile(e.target.files[0]); e.target.value = ""; };
   $("#fileImport").onchange = (e) => { if (e.target.files[0]) importFile(e.target.files[0]); e.target.value = ""; };

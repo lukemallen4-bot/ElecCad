@@ -30,6 +30,7 @@ from pathlib import Path
 from .layout import INPUT_DEVICES, OUTPUT_DEVICES, build_project
 from .model import IOPoint, Motor, Project
 from . import wiretypes as WT
+from . import titleblock as TB
 
 FILE_SUFFIX = ".eccad.json"
 
@@ -108,6 +109,7 @@ SCHEMA = {
     "project": PROJECT_FIELDS,
     "terminals": TERMINAL_FIELDS,
     "devices": {"DI": sorted(INPUT_DEVICES), "DO": sorted(OUTPUT_DEVICES)},
+    "title_block_sources": TB.SOURCES,
     "wires": {"modes": WT.MODES, "colors": list(WT.COLORS), "gauges": WT.GAUGES,
               "types": [{"key": k, "label": label} for k, label, _, _ in WT.TYPES]},
 }
@@ -119,6 +121,7 @@ def empty_project() -> dict:
         "terminals": {f["name"]: f["default"] for f in TERMINAL_FIELDS},
         "wires": WT.defaults(),
         "wire_types": [],
+        "title_block": {},
         "modules": [],
         "motors": [],
         "io": [],
@@ -136,6 +139,13 @@ def normalize(data: dict) -> dict:
                           "color": str(t.get("color", "")).strip().upper(),
                           "awg": str(t.get("awg", "")).strip().upper()}
                          for t in data.get("wire_types", [])]
+    tb = data.get("title_block") or {}
+    if tb.get("dxf"):
+        out["title_block"] = {
+            "file": str(tb.get("file", "")), "dxf": str(tb["dxf"]),
+            "map": {str(k): str(v) for k, v in (tb.get("map") or {}).items()},
+            "fixed": {str(k): str(v) for k, v in (tb.get("fixed") or {}).items()},
+        }
     out["modules"] = [{"slot": str(m.get("slot", "")), "catalog": str(m.get("catalog", ""))}
                       for m in data.get("modules", [])]
     for table, cols in (("motors", MOTOR_COLUMNS), ("io", IO_COLUMNS)):
@@ -262,6 +272,14 @@ def validate(data: dict) -> list[Issue]:
         if w[f"{key}_awg"] not in WT.GAUGES:
             add(Issue("wires", -1, f"{key}_awg", "error",
                       f"{label}: unknown gauge; use one of " + ", ".join(WT.GAUGES)))
+    if data["title_block"]:
+        try:
+            TB._load(data["title_block"]["dxf"])
+        except Exception as exc:
+            add(Issue("title_block", -1, "file", "error", f"title block: {exc}"))
+        for tag, source in data["title_block"]["map"].items():
+            if source not in TB.SOURCES:
+                add(Issue("title_block", -1, tag, "error", f"field {tag}: unknown fill '{source}'"))
     names: dict[str, int] = {}
     standard = {label.upper() for _, label, _, _ in WT.TYPES}
     for i, t in enumerate(data["wire_types"]):
@@ -392,6 +410,7 @@ def to_models(data: dict) -> tuple[Project, dict[int, str], list[IOPoint], list[
         terminal_numbering=t["numbering"] or "sequential",
         wires=dict(data["wires"]),
         wire_types=[dict(t) for t in data["wire_types"]],
+        title_block=dict(data["title_block"]),
     )
     modules = {int(m["slot"]): m["catalog"] for m in data["modules"] if _is_int(m["slot"])}
     points = [IOPoint(

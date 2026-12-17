@@ -201,6 +201,7 @@ def make_handler(state: State):
                     "/api/save": self._save,
                     "/api/open": self._open,
                     "/api/import": self._import,
+                    "/api/titleblock": self._titleblock,
                     "/api/generate": self._generate,
                 }.get(path)
                 if not handler:
@@ -250,6 +251,10 @@ def make_handler(state: State):
             else:
                 table, rows = D.rows_from_csv_text(body["content"])
             return {"table": table, "rows": rows}
+
+        def _titleblock(self, body):
+            from .titleblock import inspect
+            return inspect(body["filename"], base64.b64decode(body["content"]))
 
         def _generate(self, body):
             with state.lock:
