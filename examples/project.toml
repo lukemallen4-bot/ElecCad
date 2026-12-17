@@ -1,0 +1,11 @@
+[project]
+name = "CONVEYOR LINE 1"
+customer = "SAMPLE CUSTOMER"
+drawing_prefix = "E"
+drawn_by = "LMA"
+platform = "logix"        # "logix" or "siemens" (sets auto-generated addresses)
+wire_format = "{line}"    # e.g. "W{line}" -> W103
+
+[modules]                 # slot number = catalog number shown on the card
+1 = "1756-IB16"
+2 = "1756-OB16E"

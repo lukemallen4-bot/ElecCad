@@ -1,0 +1,119 @@
+"""Layout engine: turns an I/O list into sheets, rungs, symbols and wires.
+
+All the drafting rules live here: sheet size, rung spacing, where devices
+sit, how wire numbers and line references are assigned. Nothing in this
+file knows about DXF. It only fills the model in model.py.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+
+from .model import IOPoint, PlacedSymbol, Project, Rung, Sheet, Wire
+
+# ---- Sheet geometry (inches, 11x17 / ANSI B landscape) -----------------
+GEO = {
+    "paper_w": 17.0,
+    "paper_h": 11.0,
+    "margin": 0.5,
+    "left_rail_x": 1.5,
+    "right_rail_x": 14.5,
+    "rail_top_y": 10.15,
+    "first_rung_y": 9.4,
+    "rung_spacing": 0.5,
+    "rungs_per_sheet": 16,
+    "in_device_x": 4.0,       # input device location
+    "module_left_x": 7.5,     # PLC card box
+    "module_right_x": 9.5,
+    "out_device_x": 12.0,     # output device location
+    "symbol_half_w": 0.25,    # every symbol connects at +/- this distance
+    "supply_y_offset": 0.35,  # +24V / 0V connection to the card, above rung 1
+}
+
+INPUT_DEVICES = {"PB_NO", "PB_NC", "NO", "NC", "LS_NO", "PROX", "SS"}
+OUTPUT_DEVICES = {"CR", "LT", "SOL"}
+
+
+def rung_y(index: int) -> float:
+    return GEO["first_rung_y"] - index * GEO["rung_spacing"]
+
+
+def last_rung_y() -> float:
+    return rung_y(GEO["rungs_per_sheet"] - 1)
+
+
+def supply_y() -> float:
+    return GEO["first_rung_y"] + GEO["supply_y_offset"]
+
+
+def make_address(io: IOPoint, platform: str) -> str:
+    """Generate a PLC address when the I/O list leaves it blank."""
+    if io.address:
+        return io.address
+    if platform == "siemens":
+        prefix = "%I" if io.io_type == "DI" else "%Q"
+        byte = io.slot * 2 + io.point // 8   # simple 16-point card assumption
+        return f"{prefix}{byte}.{io.point % 8}"
+    kind = "I" if io.io_type == "DI" else "O"
+    return f"Local:{io.slot}:{kind}.Data.{io.point}"
+
+
+def build_project(project: Project, points: list[IOPoint],
+                  modules: dict[int, str]) -> Project:
+    """Group points by (I/O type, slot); one card = one or more sheets."""
+    groups: dict[tuple[str, int], list[IOPoint]] = defaultdict(list)
+    for p in points:
+        p.address = make_address(p, project.platform)
+        groups[(p.io_type, p.slot)].append(p)
+
+    # Inputs first, then outputs; each in slot order.
+    order = sorted(groups, key=lambda k: (k[0] != "DI", k[1]))
+    sheet_no = 1
+    per = GEO["rungs_per_sheet"]
+    for key in order:
+        io_type, slot = key
+        pts = sorted(groups[key], key=lambda p: p.point)
+        for start in range(0, len(pts), per):
+            chunk = pts[start:start + per]
+            kind = "INPUTS" if io_type == "DI" else "OUTPUTS"
+            sheet = Sheet(
+                number=sheet_no,
+                title=f"PLC {kind} - SLOT {slot}",
+                io_type=io_type,
+                slot=slot,
+                module_catalog=modules.get(slot, ""),
+            )
+            for i in range(per):
+                line_ref = sheet_no * 100 + i
+                rung = Rung(line_ref=line_ref, y=rung_y(i))
+                io = next((p for p in chunk if p.point % per == i), None)
+                if io:
+                    rung.io = io
+                    _fill_rung(rung, io, project)
+                sheet.rungs.append(rung)
+            project.sheets.append(sheet)
+            sheet_no += 1
+    return project
+
+
+def _fill_rung(rung: Rung, io: IOPoint, project: Project) -> None:
+    y = rung.y
+    hw = GEO["symbol_half_w"]
+    wire_no = project.wire_format.format(line=rung.line_ref)
+    card_ref = f"SLOT{io.slot}:{io.point}"
+
+    if io.io_type == "DI":
+        # +24V rail -> input device -> PLC input terminal
+        dx = GEO["in_device_x"]
+        rung.symbols.append(PlacedSymbol(io.device, dx, y, io.tag, io.description))
+        rung.wires.append(Wire("", (GEO["left_rail_x"], y), (dx - hw, y),
+                               "+24VDC", f"{io.tag}:1"))
+        rung.wires.append(Wire(wire_no, (dx + hw, y), (GEO["module_left_x"], y),
+                               f"{io.tag}:2", card_ref))
+    else:
+        # PLC output terminal -> output device -> 0V rail
+        dx = GEO["out_device_x"]
+        rung.symbols.append(PlacedSymbol(io.device, dx, y, io.tag, io.description))
+        rung.wires.append(Wire(wire_no, (GEO["module_right_x"], y), (dx - hw, y),
+                               card_ref, f"{io.tag}:A1"))
+        rung.wires.append(Wire("", (dx + hw, y), (GEO["right_rail_x"], y),
+                               f"{io.tag}:A2", "0VDC"))

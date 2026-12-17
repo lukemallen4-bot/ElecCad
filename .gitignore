@@ -1,0 +1,7 @@
+output/
+__pycache__/
+*.pyc
+*.bak
+*.dwl
+*.dwl2
+.venv/
