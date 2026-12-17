@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from . import ace
 from .model import PlacedSymbol, Project
 
 COILS = {"CR"}
@@ -83,6 +84,10 @@ def build_xrefs(project: Project) -> tuple[list[XrefRow], list[str]]:
             continue
         parent = parents.get(p.symbol.tag)
         if parent:
+            # ACADE links a child to its parent only if their FAMILY matches.
+            fam = ace.family_for(parent.symbol.symbol, parent.symbol.tag)
+            parent.symbol.attrs["FAMILY"] = fam
+            p.symbol.attrs["FAMILY"] = fam
             prefix = "COIL " if kind == "PWR" else ""
             p.symbol.attrs["XREF"] = f"{prefix}{parent.ref}"
             children_of.setdefault(p.symbol.tag, []).append((kind, p.ref))

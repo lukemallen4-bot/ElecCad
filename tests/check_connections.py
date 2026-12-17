@@ -22,7 +22,7 @@ def check(path: str) -> list[str]:
         for a in ins.attribs:
             if XTERM.match(a.dxf.tag):
                 points.append((a.dxf.insert.x, a.dxf.insert.y))
-        if ins.dxf.name.startswith("EC_TERM"):
+        if ins.dxf.name in ("HT0EC", "VT0EC"):
             terminals.append((ins.dxf.insert.x, ins.dxf.insert.y))
     rails_x = [l.dxf.start.x for l in msp.query("LINE[layer=='RAILS']")
                if abs(l.dxf.start.x - l.dxf.end.x) < TOL]

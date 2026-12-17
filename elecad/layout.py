@@ -115,11 +115,12 @@ def _fill_rung(rung: Rung, io: IOPoint, project: Project) -> None:
     wire_no = project.wire_format.format(line=rung.line_ref)
     card_ref = f"SLOT{io.slot}:{io.point}"
     field = device_location(io) == "FIELD"
+    loc = {"LOC": "FIELD" if field else ""}
 
     if io.io_type == "DI":
         # +24V rail -> input device -> [terminal] -> PLC input
         dx = GEO["in_device_x"]
-        rung.symbols.append(PlacedSymbol(io.device, dx, y, io.tag, io.description))
+        rung.symbols.append(PlacedSymbol(io.device, dx, y, io.tag, io.description, dict(loc)))
         rung.wires.append(Wire("", (GEO["left_rail_x"], y), (dx - hw, y),
                                "+24VDC", f"{io.tag}:1"))
         dev_ref, dev_x = f"{io.tag}:2", dx + hw
@@ -138,7 +139,7 @@ def _fill_rung(rung: Rung, io: IOPoint, project: Project) -> None:
     else:
         # PLC output -> [terminal] -> output device -> 0V rail
         dx = GEO["out_device_x"]
-        rung.symbols.append(PlacedSymbol(io.device, dx, y, io.tag, io.description))
+        rung.symbols.append(PlacedSymbol(io.device, dx, y, io.tag, io.description, dict(loc)))
         dev_ref, dev_x = f"{io.tag}:A1", dx - hw
         strip = io.strip or project.strip_outputs
         if strip and field:

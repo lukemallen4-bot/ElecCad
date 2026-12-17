@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from ezdxf.enums import TextEntityAlignment
 
+from . import ace
+
 HW = 0.25          # connection half-width
 TXT_H = 0.07       # attribute text height
 
@@ -389,14 +391,22 @@ def connection_points(key: str) -> list[tuple[float, float]]:
             [(x, y) for _, _, x, y in TERMINAL_CONNECTIONS.get(key, [])])
 
 
-def block_name(key: str) -> str:
-    return f"EC_{key}"
+def _invisible(blk, tag, default=""):
+    blk.add_attdef(tag, (0, 0), text=default, dxfattribs={"height": 0.04, "flags": INVISIBLE})
 
 
-def define_symbols(doc) -> None:
-    for key, draw in SYMBOLS.items():
-        blk = doc.blocks.new(block_name(key))
-        draw(blk)
+def ensure_block(doc, key: str, family: str = "") -> str:
+    """Define the block for a symbol (once per drawing) and return its ACADE name.
+
+    Contacts and coils are defined per family (HCR21_EC, HMS21_EC ...), so the
+    same drawing function can produce several blocks.
+    """
+    name = ace.block_name(key, family)
+    if name in doc.blocks:
+        return name
+    blk = doc.blocks.new(name)
+    if key in SYMBOLS:
+        SYMBOLS[key](blk)
         # Tag centered above the symbol, description to the right, above the wire.
         blk.add_attdef("TAG1", (0, 0.27), dxfattribs={"height": TXT_H}).set_placement(
             (0, 0.27), align=TextEntityAlignment.MIDDLE_CENTER)
@@ -404,8 +414,37 @@ def define_symbols(doc) -> None:
         blk.add_attdef("DESC2", (0.32, 0.04), dxfattribs={"height": TXT_H})
         # Cross-reference text, below the wire (filled in by xref.py).
         _attdef(blk, "XREF", 0.32, -0.05, h=0.06, align=TextEntityAlignment.TOP_LEFT)
-        _add_connections(blk, key)
-    for key, draw in POWER_SYMBOLS.items():
-        blk = doc.blocks.new(block_name(key))
-        draw(blk)
-        _add_connections(blk, key)
+    else:
+        POWER_SYMBOLS[key](blk)
+    _add_connections(blk, key)
+    _ace_attributes(blk, key, family or ace.family_for(key, ""))
+    return name
+
+
+def _ace_attributes(blk, key: str, family: str) -> None:
+    """Rename/add attributes so the block reads as an ACADE parent or child."""
+    r = ace.role(key)
+    if not r:
+        return
+    tags = {a.dxf.tag for a in blk.attdefs()}
+    for a in blk.attdefs():
+        if a.dxf.tag == "TAG1":
+            if r == "child":
+                a.dxf.tag = "TAG2"          # children carry the parent's tag on TAG2
+            a.dxf.text = family             # default value = family code (%F)
+        elif a.dxf.tag == "RATING":
+            a.dxf.tag = "RATING1"
+    _invisible(blk, "FAMILY", family)
+    extra = ["LOC", "INST", "DESC3"] + (["MFG", "CAT", "ASSYCODE"] if r == "parent" else [])
+    for tag in extra + ["DESC1", "DESC2"]:
+        if tag not in tags:
+            _invisible(blk, tag)
+
+
+def ensure_dot(doc) -> str:
+    """ACADE wire junction dot."""
+    if "WDDOT" not in doc.blocks:
+        blk = doc.blocks.new("WDDOT")
+        hatch = blk.add_hatch()
+        hatch.paths.add_edge_path().add_arc((0, 0), 0.035, 0, 360)
+    return "WDDOT"

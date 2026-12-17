@@ -16,7 +16,8 @@ from ezdxf.enums import TextEntityAlignment
 from .layout import GEO, last_rung_y, supply_y
 from .power_layout import PGEO, phase_xs
 from .model import Project, Sheet
-from .symbols import block_name, define_symbols
+from . import ace
+from .symbols import INVISIBLE, ensure_block, ensure_dot
 
 LAYERS = {            # name: AutoCAD color index
     "BORDER": 7,
@@ -41,9 +42,108 @@ def _new_doc():
     doc.header["$MEASUREMENT"] = 0
     for name, color in LAYERS.items():
         doc.layers.add(name, color=color)
-    define_symbols(doc)
     _define_title_block(doc)
+    _define_wire_number_blocks(doc)
     return doc
+
+
+# ---- ACADE support blocks ----------------------------------------------
+
+def _define_wire_number_blocks(doc) -> None:
+    """WD_WNH / WD_WNV: ACADE wire numbers. The insertion point sits on the
+    wire; the WIRENO attribute floats above it (or beside it, for vertical)."""
+    h = doc.blocks.new("WD_WNH")
+    h.add_attdef("WIRENO", (0, 0.03), dxfattribs={"height": TXT_H}).set_placement(
+        (0, 0.03), align=TextEntityAlignment.BOTTOM_CENTER)
+    v = doc.blocks.new("WD_WNV")
+    v.add_attdef("WIRENO", (-0.045, 0), dxfattribs={"height": TXT_H, "rotation": 90}
+                 ).set_placement((-0.045, 0), align=TextEntityAlignment.BOTTOM_CENTER)
+
+
+def _wire_number(msp, number: str, x: float, y: float, vertical: bool) -> None:
+    ref = msp.add_blockref("WD_WNV" if vertical else "WD_WNH", (x, y),
+                           dxfattribs={"layer": "WIRENO"})
+    ref.add_auto_attribs({"WIRENO": number})
+
+
+def _invisible_block(doc, name: str, values: dict[str, str], visible: dict | None = None):
+    blk = doc.blocks.new(name)
+    for tag in values:
+        if visible and tag in visible:
+            x, y, align = visible[tag]
+            blk.add_attdef(tag, (x, y), dxfattribs={"height": TXT_H}).set_placement(
+                (x, y), align=align)
+        else:
+            blk.add_attdef(tag, (0, 0), dxfattribs={"height": 0.04, "flags": INVISIBLE})
+    return blk
+
+
+def _draw_wd_m(msp, project: Project, sheet: Sheet) -> None:
+    """WD_M: the drawing settings block ACADE looks for (inserted at 0,0)."""
+    power = sheet.kind == "power"
+    values = {
+        "SHEET": str(sheet.number),
+        "SHEETDWGNAME": f"{project.drawing_prefix}-{sheet.number:03d}",
+        "UNIT_SCL": "1.0",
+        "RUNGHORV": "V" if power else "H",     # power: vertical branches off a bus
+        "REFNUMS": "1",                         # line reference numbers
+        "RUNGDIST": str(PGEO["branch_spacing"] if power else GEO["rung_spacing"]),
+        "DLADW": str(round(GEO["right_rail_x"] - GEO["left_rail_x"], 3)),
+        "RUNGINC": "1",
+        "DRWRUNG": "0",
+        "PH3SPACE": str(PGEO["phase_spacing"]),
+        "TAGMODE": "R",
+        "TAGFMT": "%F%N",
+        "WIREMODE": "R",
+        "WIREFMT": "%N",
+        "WINC": "1",
+        "WIRELAYS": "WIRES,RAILS",              # rails and bus are wires too
+        "WIRENO_LAY": "WIRENO",
+        "XREFFMT": "%N",
+        "ALT_XREFFMT": "%N",                    # our references already carry the sheet
+    }
+    _invisible_block(msp.doc, "WD_M", values)
+    msp.add_blockref("WD_M", (0, 0)).add_auto_attribs(values)
+
+
+def _draw_ladder_ref(msp, sheet: Sheet) -> None:
+    """WD_MLRH / WD_MLRV: the ladder's first line reference, which tells ACADE
+    where the ladder is, its first number and its rung spacing."""
+    if sheet.kind == "power":
+        if not sheet.branches:
+            return
+        name, first = "WD_MLRV", sheet.branches[0].col_ref
+        at = (PGEO["first_branch_x"], PGEO["bus_y"][0])
+        visible = {"RUNGFIRST": (0, PGEO["col_ref_y"] - PGEO["bus_y"][0],
+                                 TextEntityAlignment.BOTTOM_CENTER)}
+        dist, count = PGEO["branch_spacing"], PGEO["branches_per_sheet"]
+    else:
+        name, first = "WD_MLRH", sheet.rungs[0].line_ref
+        at = (GEO["left_rail_x"], GEO["first_rung_y"])
+        visible = {"RUNGFIRST": (-0.3, 0, TextEntityAlignment.MIDDLE_RIGHT)}
+        dist, count = GEO["rung_spacing"], GEO["rungs_per_sheet"]
+    values = {"RUNGFIRST": str(first), "RUNGDIST": str(dist), "RUNGCNT": str(count)}
+    _invisible_block(msp.doc, name, values, visible)
+    ref = msp.add_blockref(name, at, dxfattribs={"layer": "LINENO"})
+    ref.add_auto_attribs(values)
+
+
+def _symbol_values(s, family: str) -> dict[str, str]:
+    """Attribute values for a placed symbol, using ACADE attribute names."""
+    v = {"TAG1": s.tag, "TAG2": s.tag, "FAMILY": family, **s.attrs}
+    if "RATING" in s.attrs:
+        v["RATING1"] = s.attrs["RATING"]
+    if "MODEL" in s.attrs:
+        v["CAT"] = s.attrs["MODEL"]
+    return v
+
+
+def _insert_symbol(msp, s, extra: dict[str, str] | None = None):
+    family = s.attrs.get("FAMILY") or ace.family_for(s.symbol, s.tag)
+    name = ensure_block(msp.doc, s.symbol, family)
+    ref = msp.add_blockref(name, (s.x, s.y), dxfattribs={"layer": "SYMS"})
+    ref.add_auto_attribs({**_symbol_values(s, family), **(extra or {})})
+    return ref
 
 
 def _text(msp, s, x, y, h=TXT_H, layer="TEXT", align=None):
@@ -106,12 +206,12 @@ def _draw_rails(msp, sheet: Sheet) -> None:
     y = supply_y()
     if sheet.io_type == "DI":
         msp.add_line((GEO["module_right_x"], y), (rx, y), dxfattribs={"layer": "WIRES"})
-        ref = msp.add_blockref(block_name("PLC_COM"), (GEO["module_right_x"], y),
+        ref = msp.add_blockref(ensure_block(msp.doc, "PLC_COM"), (GEO["module_right_x"], y),
                                dxfattribs={"layer": "PLC"})
         ref.add_auto_attribs({"TERM01": "COM"})
     else:
         msp.add_line((lx, y), (GEO["module_left_x"], y), dxfattribs={"layer": "WIRES"})
-        ref = msp.add_blockref(block_name("PLC_VDC"), (GEO["module_left_x"], y),
+        ref = msp.add_blockref(ensure_block(msp.doc, "PLC_VDC"), (GEO["module_left_x"], y),
                                dxfattribs={"layer": "PLC"})
         ref.add_auto_attribs({"TERM01": "VDC"})
 
@@ -135,7 +235,7 @@ def _draw_module(msp, sheet: Sheet) -> None:
             continue
         y = rung.y
         # Point block (connection point + point number), address further inside.
-        ref = msp.add_blockref(block_name("PLC_IN" if is_in else "PLC_OUT"),
+        ref = msp.add_blockref(ensure_block(msp.doc, "PLC_IN" if is_in else "PLC_OUT"),
                                (term_x, y), dxfattribs={"layer": "PLC"})
         ref.add_auto_attribs({"TERM01": str(rung.io.point)})
         if is_in:
@@ -147,26 +247,21 @@ def _draw_module(msp, sheet: Sheet) -> None:
 
 
 def _draw_rungs(msp, sheet: Sheet) -> None:
-    for rung in sheet.rungs:
-        _text(msp, str(rung.line_ref), GEO["left_rail_x"] - 0.3, rung.y,
-              layer="LINENO", align=TextEntityAlignment.MIDDLE_RIGHT)
+    for i, rung in enumerate(sheet.rungs):
+        if i:   # the first line reference is the WD_MLRH block itself
+            _text(msp, str(rung.line_ref), GEO["left_rail_x"] - 0.3, rung.y,
+                  layer="LINENO", align=TextEntityAlignment.MIDDLE_RIGHT)
         for w in rung.wires:
             msp.add_line(w.start, w.end, dxfattribs={"layer": "WIRES"})
             if w.number and w.show_label:
-                # Wire numbers sit just above the wire, near the PLC terminal.
-                if sheet.io_type == "DI":
-                    x, align = w.end[0] - 0.3, TextEntityAlignment.BOTTOM_RIGHT
-                else:
-                    x, align = w.start[0] + 0.3, TextEntityAlignment.BOTTOM_LEFT
-                _text(msp, w.number, x, w.start[1] + 0.03, layer="WIRENO", align=align)
+                # Wire number block on the wire, near the PLC card.
+                x = w.end[0] - 0.45 if sheet.io_type == "DI" else w.start[0] + 0.45
+                _wire_number(msp, w.number, x, w.start[1], vertical=False)
         _draw_terminals(msp, rung.terminals)
         for s in rung.symbols:
             lines = textwrap.wrap(s.description, DESC_WRAP[sheet.io_type])[:2]
             lines += [""] * (2 - len(lines))
-            ref = msp.add_blockref(block_name(s.symbol), (s.x, s.y),
-                                   dxfattribs={"layer": "SYMS"})
-            ref.add_auto_attribs({"TAG1": s.tag, "DESC1": lines[0], "DESC2": lines[1],
-                                  **s.attrs})
+            _insert_symbol(msp, s, {"DESC1": lines[0], "DESC2": lines[1]})
 
 
 def _draw_terminals(msp, terminals) -> None:
@@ -175,7 +270,7 @@ def _draw_terminals(msp, terminals) -> None:
     groups_seen = set()
     for t in terminals:
         if t.vertical:
-            ref = msp.add_blockref(block_name("TERM_V"), (t.x, t.y),
+            ref = msp.add_blockref(ensure_block(msp.doc, "TERM_V"), (t.x, t.y),
                                    dxfattribs={"layer": "TERMS"})
             ref.add_auto_attribs({"TERM01": t.number, "TAGSTRIP": t.strip})
             if t.y not in groups_seen:          # strip name left of the first phase
@@ -183,17 +278,16 @@ def _draw_terminals(msp, terminals) -> None:
                 _text(msp, t.strip, t.x - 0.08, t.y, h=0.05, layer="TERMS",
                       align=TextEntityAlignment.MIDDLE_RIGHT)
         else:
-            ref = msp.add_blockref(block_name("TERM_H"), (t.x, t.y),
+            ref = msp.add_blockref(ensure_block(msp.doc, "TERM_H"), (t.x, t.y),
                                    dxfattribs={"layer": "TERMS"})
             ref.add_auto_attribs({"TERM01": t.number, "TAGSTRIP": t.strip})
 
 
 # ---- Power sheets -------------------------------------------------------
 
-def _dot(msp, x, y, r=0.035, layer="WIRES"):
-    """Filled junction dot."""
-    hatch = msp.add_hatch(dxfattribs={"layer": layer})
-    hatch.paths.add_edge_path().add_arc((x, y), r, 0, 360)
+def _dot(msp, x, y, layer="WIRES"):
+    """ACADE junction dot (WDDOT block)."""
+    msp.add_blockref(ensure_dot(msp.doc), (x, y), dxfattribs={"layer": layer})
 
 
 def _draw_bus(msp, project: Project, sheet: Sheet) -> None:
@@ -209,9 +303,10 @@ def _draw_bus(msp, project: Project, sheet: Sheet) -> None:
 
 
 def _draw_branches(msp, sheet: Sheet) -> None:
-    for b in sheet.branches:
-        _text(msp, str(b.col_ref), b.x, PGEO["col_ref_y"], layer="LINENO",
-              align=TextEntityAlignment.BOTTOM_CENTER)
+    for i, b in enumerate(sheet.branches):
+        if i:   # the first column reference is the WD_MLRV block itself
+            _text(msp, str(b.col_ref), b.x, PGEO["col_ref_y"], layer="LINENO",
+                  align=TextEntityAlignment.BOTTOM_CENTER)
         for x, y in zip(phase_xs(b.x), PGEO["bus_y"]):
             _dot(msp, x, y)
         wire_size_done = False
@@ -221,29 +316,26 @@ def _draw_branches(msp, sheet: Sheet) -> None:
                 continue
             # Vertical wire: number reads up the wire, just left of it.
             mid_y = (w.start[1] + w.end[1]) / 2
-            t = msp.add_text(w.number, height=TXT_H, rotation=90,
-                             dxfattribs={"layer": "WIRENO"})
-            t.set_placement((w.start[0] - 0.045, mid_y),
-                            align=TextEntityAlignment.BOTTOM_CENTER)
+            _wire_number(msp, w.number, w.start[0], mid_y, vertical=True)
             if not wire_size_done and b.motor.wire_size:
                 _text(msp, b.motor.wire_size, b.x + 0.38, mid_y, h=0.06,
                       layer="TEXT", align=TextEntityAlignment.MIDDLE_LEFT)
                 wire_size_done = True
         _draw_terminals(msp, b.terminals)
         for s in b.symbols:
-            ref = msp.add_blockref(block_name(s.symbol), (s.x, s.y),
-                                   dxfattribs={"layer": "SYMS"})
-            values = {"TAG1": s.tag, **s.attrs}
+            extra = {}
             if s.description:
                 lines = textwrap.wrap(s.description, 22)[:2] + ["", ""]
-                values.update(DESC1=lines[0], DESC2=lines[1])
-            ref.add_auto_attribs(values)
+                extra = {"DESC1": lines[0], "DESC2": lines[1]}
+            _insert_symbol(msp, s, extra)
 
 
 def write_sheet(project: Project, sheet: Sheet, out_dir: Path) -> Path:
     doc = _new_doc()
     msp = doc.modelspace()
     _draw_title(msp, project, sheet, len(project.sheets))
+    _draw_wd_m(msp, project, sheet)
+    _draw_ladder_ref(msp, sheet)
     if sheet.kind == "power":
         _draw_bus(msp, project, sheet)
         _draw_branches(msp, sheet)

@@ -116,11 +116,14 @@ def _fill_branch(b: Branch, project: Project) -> None:
 
     for sym, tag, y, _, attrs in chain:
         b.symbols.append(PlacedSymbol(sym, cx, y, tag, "", attrs))
+    for sym in b.symbols:
+        if locs.get(sym.tag) == "FIELD":
+            sym.attrs["LOC"] = "FIELD"
     strip = m.strip or project.strip_power
     b.symbols.append(PlacedSymbol("MOTOR3", cx, PGEO["motor_y"], m.motor_tag,
                                   m.description,
                                   {"HP": f"{m.hp} HP", "FLA": f"{m.fla} FLA",
-                                   "VOLTS": f"{m.volts}V"}))
+                                   "VOLTS": f"{m.volts}V", "LOC": "FIELD"}))
 
     # Wire number suffix per segment: into the motor = T, out of the
     # protection = L, out of the disconnect = D.

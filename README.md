@@ -1,4 +1,4 @@
-# ElecCAD v0.7
+# ElecCAD v0.8
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -141,10 +141,60 @@ python tests/check_connections.py output/*.dxf
 It fails if any wire end doesn't land on a connection point, rail or bus,
 or if a wire runs through a terminal.
 
-The blocks use AutoCAD Electrical's attribute names, but the sheets are
-not native AutoCAD Electrical drawings yet. ACE's own wire tools also want
-the drawing added to an ACE project, `WIRES` set as a wire layer, and its
-component block conventions.
+## AutoCAD Electrical (ACADE) compatibility
+
+The output follows ACADE's conventions, so the sheets can be added to an
+ACADE project and saved as DWG.
+
+**Block names** use ACADE's schematic naming. `ace.py` holds the mapping.
+
+| char | meaning |
+|---|---|
+| 1 | `H` horizontal wire insertion (ladder), `V` vertical (power) |
+| 2-3 | family code: CR, PB, LS, PX, SS, LT, SV, CB, FU, DS, DR, MS, MO |
+| 4 | `1` parent / standalone, `2` child contact |
+| 5 | contacts: `1` N.O., `2` N.C. |
+| rest | `_EC...` so these never clash with ACADE's own library |
+
+Examples: `HCR1_EC` relay coil, `HCR21_EC` / `HCR22_EC` its N.O. / N.C.
+contacts, `HPB11_EC` push button N.O., `VDS1_EC3P` 3-pole disconnect,
+`VMS21_EC3P` starter power contacts, `VMO1_EC3P` motor.
+
+**Parents and children.** Parents carry `TAG1`. Children carry `TAG2` (the
+parent's tag) and `FAMILY`, which matches the parent's family, so ACADE can
+link them. A starter's aux contact is `HMS21_EC` (family MS), and a disconnect
+aux is `HDS21_EC` (family DS). `TAG1`'s default value is the family code, as
+ACADE expects. Components also have `LOC` (FIELD for field devices), `INST`,
+`MFG`, `CAT` (the drive/contactor catalog number), `ASSYCODE`, `DESC1-3`,
+`RATING1` and `XREF`.
+
+**Other ACADE blocks:**
+
+| block | used for |
+|---|---|
+| `WD_M` | drawing settings at 0,0: `WIRELAYS = WIRES,RAILS`, `WIRENO_LAY = WIRENO`, reference-based tags/wires, rung spacing, ladder direction |
+| `WD_MLRH` / `WD_MLRV` | ladder master line reference (first line/column number, rung spacing, rung count) |
+| `WD_WNH` / `WD_WNV` | wire numbers (`WIRENO`), inserted on the wire |
+| `HT0EC` / `VT0EC` | terminals (`TAGSTRIP`, `TERM01`); `T0` means the wire number carries through |
+| `PLCIOI_EC`, `PLCIOO_EC`, ... | PLC I/O points |
+| `WDDOT` | junction dots |
+
+### Testing in ACADE
+
+1. Add the DXFs to a new ACADE project and open one.
+2. If ACADE offers to update the `WD_M` block, accept. Then check Drawing
+   Properties > Layers to confirm `WIRES` and `RAILS` are wire layers.
+3. Hover or use Edit Component on a relay contact. It should show its
+   parent coil. Run Cross-Reference > Update to see if ACADE agrees with the
+   generated `XREF`s.
+4. Schematic > Revise Ladder > Cancel makes ACADE reread the ladders.
+5. Run Wire Numbers in "fixed" mode, or check one with Edit Wire Number.
+6. Save as DWG.
+
+The pieces with the most guesswork are the `WD_MLRH`/`WD_MLRV`
+attributes (only `RUNGFIRST`, `RUNGDIST` and `RUNGCNT` are set) and the
+combined starter block (contactor + overload in one, where ACADE would
+usually have separate MS and OL symbols).
 
 ## Cross-referencing
 
@@ -225,7 +275,9 @@ BORDER, TITLE, RAILS (red), WIRES (green), WIRENO (yellow), SYMS, PLC (cyan), LI
 - [x] v0.6: Terminal strips (panel/field aware) and terminal report
 - [x] v0.7: X?TERMnn / TERMnn connection points on all symbols; wires split at terminals;
   PLC card points as connectable blocks; connection checker
-- [ ] Native AutoCAD Electrical recognition (WD_M block, wire layers, ACE block naming)
+- [x] v0.8: ACADE conventions: H/V family block names, TAG1/TAG2/FAMILY parent-child
+  attributes, WD_M, WD_MLRH/V, WD_WNH/V wire numbers, HT0/VT0 terminals, PLCIO points, WDDOT
+- [ ] Verify in ACADE and adjust (MLR attributes, separate OL symbol)
 - [ ] Field device power/common terminals (+24V, 0V) and terminal strip layout sheets
 - [ ] Control sheets (E-stop strings, relay logic) using the same cross-referencing
 - [ ] Web-based viewer/editor reading `project.json`
