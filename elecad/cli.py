@@ -53,6 +53,16 @@ def load_io_list(path: Path) -> list[IOPoint]:
     return points
 
 
+def _disc_tag(value: str) -> str:
+    """disconnect column: blank/N = none, Y/YES/X = auto tag, anything else = the tag."""
+    v = value.strip()
+    if v.upper() in ("", "N", "NO", "0"):
+        return ""
+    if v.upper() in ("Y", "YES", "X", "1", "TRUE"):
+        return "AUTO"
+    return v
+
+
 def load_motor_list(path: Path) -> list[Motor]:
     motors, errors, warnings, seen = [], [], [], set()
     with path.open(newline="", encoding="utf-8-sig") as f:
@@ -82,6 +92,8 @@ def load_motor_list(path: Path) -> list[Motor]:
                 drive_model=row.get("drive_model", ""), protection=prot,
                 rating=row.get("rating", ""), wire_size=row.get("wire_size", ""),
                 prot_tag=row.get("prot_tag", ""),
+                disc_tag=_disc_tag(row.get("disconnect", "")),
+                disc_rating=row.get("disc_rating", ""),
             ))
     if errors:
         sys.exit("Motor list problems:\n  " + "\n  ".join(errors))

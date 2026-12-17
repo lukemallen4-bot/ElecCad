@@ -39,6 +39,8 @@ class Motor:
     wire_size: str      # e.g. #12 AWG
     prot_tag: str = ""  # breaker/fuse tag; generated if blank
     starter: str = "VFD"  # "VFD", "DOL" (contactor + overload) or "NONE"
+    disc_tag: str = ""    # field disconnect tag; "" = none, "AUTO" = generate (DS101)
+    disc_rating: str = "" # e.g. 30A
 
 
 @dataclass

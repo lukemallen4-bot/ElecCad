@@ -1,7 +1,7 @@
-# ElecCAD v0.3
+# ElecCAD v0.4
 
 Generates electrical schematic sheets from CSV lists:
-- **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> VFD or starter -> motor)
+- **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
 - **I/O list** -> PLC I/O ladder sheets
 
 The output is DXF, which AutoCAD, AutoCAD Electrical, BricsCAD and others
@@ -44,6 +44,8 @@ ODA File Converter installed.
 | drive_model | 25B-D010N104 | drive or contactor catalog number |
 | protection | CB / FU / MCP | 3-pole breaker, 3 fuses, or motor circuit protector |
 | rating | 15A | |
+| disconnect | Y / blank / DS-EF1 | field disconnect between the protection and the drive. Y = auto tag (DS101), blank = none, anything else is used as the tag |
+| disc_rating | 30A | |
 | wire_size | #12 AWG | noted beside the branch wiring |
 | prot_tag | | blank = auto from motor number (M101 -> CB101 / FU101) |
 
@@ -52,8 +54,28 @@ has `protection = MCP` and `starter = NONE`, the tool prints a warning.
 
 Power sheets hold 4 branches each. Column references follow the sheet
 (sheet 1: 100-103), and wire numbers are `{column}{phase}`: 100L1-100L3 on
-the line side of the drive or starter, 100T1-100T3 on the motor side. With
-no starter, the branch only gets T numbers (protection straight to motor). You can change the
+the line side, 100T1-100T3 into the motor. With a field disconnect, its load
+side becomes 100D1-100D3. Each wire is named for the stretch it's on:
+- out of the protection: `L`
+- out of the disconnect: `D`
+- into the motor: `T`
+
+For example, protection -> disconnect -> motor gives 100L1 and 100T1.
+
+Every branch keeps the same slots for each device, so protection, disconnects,
+drives and motors line up across the sheet even when a branch skips one.
+
+### Adding a new device to a branch
+
+Branches are built as a chain in `power_layout._fill_branch`:
+protection -> [disconnect] -> [starter] -> motor. To add a device (line
+reactor, output filter, etc.), you:
+1. draw its symbol in `symbols.py` and add it to `POWER_SYMBOLS`
+2. give it a slot (`*_y`, `*_half_h`) in `PGEO`
+3. add a CSV column and a field on `Motor`
+4. add one link to the chain
+
+The wiring and wire numbers between links are handled for you. You can change the
 format with `power_wire_format` in `project.toml`.
 
 ## I/O list columns
@@ -98,6 +120,8 @@ BORDER, TITLE, RAILS (red), WIRES (green), WIRENO (yellow), SYMS, PLC (cyan), LI
 - [x] v0.1: PLC I/O sheets from CSV, wire numbers, line refs, title block, wire list and I/O reports
 - [x] v0.2: Motor / VFD power sheets, motor schedule
 - [x] v0.3: MCP protection; DOL starter or no starter per branch
+- [x] v0.4: Field disconnect per branch
+- [ ] Disconnect aux contact to a PLC input (cross-referenced to the I/O sheets)
 - [ ] Relay coil to contact cross-referencing
 - [ ] Terminal strip reports
 - [ ] Web-based viewer/editor reading `project.json`

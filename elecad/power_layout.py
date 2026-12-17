@@ -7,6 +7,8 @@ Each branch hangs off a 3-phase bus across the top of the sheet:
     L3 ──┼──┼──●─────
          CB / FU / MCP     protection   (TAG, rating)
          │  │  │  102L1..  wire numbers
+         DISC              field disconnect (optional)
+         │  │  │  102D1..
          VFD or DOL        starter      (tag, model, HP)   - left out if NONE
          │  │  │  102T1..
          (M)               motor        (tag, HP, FLA) + ground
@@ -30,9 +32,12 @@ PGEO = {
     "bus_right_x": 14.8,
     "col_ref_y": 10.1,
     # Each symbol's center y; its connections are at center +/- half height.
-    "prot_y": 8.4, "prot_half_h": 0.3,
-    "drive_y": 6.4, "drive_half_h": 0.75,
-    "motor_y": 3.4, "motor_conn_dy": 0.55,
+    # Every branch keeps the same slots, so devices line up across a sheet
+    # whether or not a branch has a disconnect or starter.
+    "prot_y": 8.75, "prot_half_h": 0.3,
+    "disc_y": 7.6, "disc_half_h": 0.3,
+    "drive_y": 6.0, "drive_half_h": 0.75,
+    "motor_y": 3.0, "motor_conn_dy": 0.55,
 }
 
 PHASES_IN = ("L1", "L2", "L3")
@@ -79,43 +84,56 @@ STARTER_PREFIX = {"VFD": "VFD", "DOL": "MS"}      # for auto tags
 
 
 def _fill_branch(b: Branch, project: Project) -> None:
+    """Build the branch as a chain of devices, top to bottom, then wire it.
+
+    Each link is (symbol, tag, center_y, half_height, attributes). Wires run
+    from the bottom of each link to the top of the next. To add a new kind of
+    device (line reactor, contactor, etc.), add one link here.
+    """
     m, cx = b.motor, b.x
     num = _number(m.motor_tag)
     if not m.prot_tag:
         m.prot_tag = f"{m.protection}{num}"
     if m.starter != "NONE" and not m.drive_tag:
         m.drive_tag = f"{STARTER_PREFIX[m.starter]}{num}"
-    xs = phase_xs(cx)
+    if m.disc_tag == "AUTO":
+        m.disc_tag = f"DS{num}"
 
-    py, ph = PGEO["prot_y"], PGEO["prot_half_h"]
-    dy, dh = PGEO["drive_y"], PGEO["drive_half_h"]
-    my, mc = PGEO["motor_y"], PGEO["motor_conn_dy"]
-
-    b.symbols.append(PlacedSymbol(PROTECTION_SYMBOL[m.protection], cx, py,
-                                  m.prot_tag, "", {"RATING": m.rating}))
+    chain = [(PROTECTION_SYMBOL[m.protection], m.prot_tag, PGEO["prot_y"],
+              PGEO["prot_half_h"], {"RATING": m.rating})]
+    if m.disc_tag:
+        chain.append(("DISC3", m.disc_tag, PGEO["disc_y"], PGEO["disc_half_h"],
+                      {"RATING": m.disc_rating}))
     if m.starter in STARTER_SYMBOL:
-        b.symbols.append(PlacedSymbol(STARTER_SYMBOL[m.starter], cx, dy, m.drive_tag, "",
-                                      {"MODEL": m.drive_model, "HP": f"{m.hp} HP"}))
-    b.symbols.append(PlacedSymbol("MOTOR3", cx, my, m.motor_tag, m.description,
+        chain.append((STARTER_SYMBOL[m.starter], m.drive_tag, PGEO["drive_y"],
+                      PGEO["drive_half_h"], {"MODEL": m.drive_model, "HP": f"{m.hp} HP"}))
+
+    for sym, tag, y, _, attrs in chain:
+        b.symbols.append(PlacedSymbol(sym, cx, y, tag, "", attrs))
+    b.symbols.append(PlacedSymbol("MOTOR3", cx, PGEO["motor_y"], m.motor_tag,
+                                  m.description,
                                   {"HP": f"{m.hp} HP", "FLA": f"{m.fla} FLA",
                                    "VOLTS": f"{m.volts}V"}))
 
+    # Wire number suffix per segment: into the motor = T, out of the
+    # protection = L, out of the disconnect = D.
+    motor_top = PGEO["motor_y"] + PGEO["motor_conn_dy"]
     fmt = project.power_wire_format
-    for x, bus_y, p_in, p_out in zip(xs, PGEO["bus_y"], PHASES_IN, PHASES_OUT):
-        # Bus tap down to the protection device (part of the bus, no number).
-        b.wires.append(Wire("", (x, bus_y), (x, py + ph), f"BUS:{p_in}",
-                            f"{m.prot_tag}:{p_in}"))
-        if m.starter == "NONE":
-            # No starter: protection feeds the motor directly.
-            b.wires.append(Wire(fmt.format(line=b.col_ref, phase=p_out),
-                                (x, py - ph), (x, my + mc),
-                                f"{m.prot_tag}:{p_out}", f"{m.motor_tag}:{p_out}"))
-            continue
-        # Protection -> drive input.
-        b.wires.append(Wire(fmt.format(line=b.col_ref, phase=p_in),
-                            (x, py - ph), (x, dy + dh),
-                            f"{m.prot_tag}:{p_out}", f"{m.drive_tag}:{p_in}"))
-        # Drive output -> motor.
-        b.wires.append(Wire(fmt.format(line=b.col_ref, phase=p_out),
-                            (x, dy - dh), (x, my + mc),
-                            f"{m.drive_tag}:{p_out}", f"{m.motor_tag}:{p_out}"))
+    for i, (x, bus_y) in enumerate(zip(phase_xs(cx), PGEO["bus_y"])):
+        n = i + 1
+        first_tag, first_y, first_h = chain[0][1], chain[0][2], chain[0][3]
+        b.wires.append(Wire("", (x, bus_y), (x, first_y + first_h), f"BUS:L{n}",
+                            f"{first_tag}:L{n}"))
+        stops = [(sym, tag, y, h) for sym, tag, y, h, _ in chain]
+        stops.append(("MOTOR3", m.motor_tag, motor_top, 0.0))
+        for (sym_a, tag_a, ya, ha), (sym_b, tag_b, yb, hb) in zip(stops, stops[1:]):
+            if sym_b == "MOTOR3":
+                suffix = "T"
+            elif sym_a == "DISC3":
+                suffix = "D"
+            else:
+                suffix = "L"
+            to_term = f"T{n}" if sym_b == "MOTOR3" else f"L{n}"
+            b.wires.append(Wire(fmt.format(line=b.col_ref, phase=f"{suffix}{n}"),
+                                (x, ya - ha), (x, yb + hb),
+                                f"{tag_a}:T{n}", f"{tag_b}:{to_term}"))

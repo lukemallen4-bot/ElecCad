@@ -154,6 +154,36 @@ def draw_mcp3(blk):
     _attdef(blk, "RATING", -0.4, -0.05, align=TextEntityAlignment.TOP_RIGHT)
 
 
+def draw_disc3(blk):
+    """3-pole field disconnect (safety switch), connections at y = +/-0.3.
+
+    Open blades with a mechanical tie, inside a dashed box marked FIELD to
+    show it's mounted out at the motor, not in the panel.
+    """
+    for x in PX:
+        blk.add_line((x, 0.3), (x, 0.1))
+        blk.add_circle((x, 0.1), 0.018)
+        blk.add_line((x, -0.1), (x + 0.09, 0.08))      # open blade
+        blk.add_line((x, -0.1), (x, -0.3))
+    x = -0.2
+    while x < 0.36:                                     # mechanical tie
+        blk.add_line((x, 0.0), (min(x + 0.035, 0.36), 0.0))
+        x += 0.06
+    # Dashed enclosure, drawn as segments so it shows in any viewer.
+    box = [(-0.36, -0.2), (0.42, -0.2), (0.42, 0.2), (-0.36, 0.2), (-0.36, -0.2)]
+    for (x0, y0), (x1, y1) in zip(box, box[1:]):
+        length = abs(x1 - x0) + abs(y1 - y0)
+        steps = int(length / 0.06)
+        for k in range(0, steps, 1):
+            t0, t1 = k / steps, min((k + 0.55) / steps, 1)
+            blk.add_line((x0 + (x1 - x0) * t0, y0 + (y1 - y0) * t0),
+                         (x0 + (x1 - x0) * t1, y0 + (y1 - y0) * t1))
+    blk.add_text("FIELD", height=0.05).set_placement(
+        (0.46, -0.17), align=TextEntityAlignment.BOTTOM_LEFT)
+    _attdef(blk, "TAG1", -0.42, 0.05, align=TextEntityAlignment.BOTTOM_RIGHT)
+    _attdef(blk, "RATING", -0.42, -0.05, align=TextEntityAlignment.TOP_RIGHT)
+
+
 def draw_fu3(blk):
     """3 fuses, connections at y = +/-0.3."""
     for x in PX:
@@ -230,6 +260,7 @@ POWER_SYMBOLS = {
     "CB3": draw_cb3,
     "FU3": draw_fu3,
     "MCP3": draw_mcp3,
+    "DISC3": draw_disc3,
     "VFD": draw_vfd,
     "DOL": draw_dol,
     "MOTOR3": draw_motor3,
