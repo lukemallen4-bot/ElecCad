@@ -1,4 +1,4 @@
-# ElecCAD v0.20
+# ElecCAD v0.21
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -53,7 +53,7 @@ else still works, and the app tells you what to install.
 ![Motor table with checks](docs/app_motors.png)
 ![Generated sheets](docs/app_sheets.png)
 
-- **Tabs:** Project, Main power, Motors, I/O, Terminals, Sheets.
+- **Tabs:** Project, Main power, Distribution, Motors, I/O, Terminals, Sheets.
 - **Project tab:** title block, PLC platform, wire number formats, terminal
   strips, PLC modules (slot and catalog number).
 - **Motors and I/O tabs:**
@@ -106,6 +106,8 @@ Output:
 - `wire_list.csv`: every numbered wire, from/to
 - `io_report.csv`: slot, point, address, tag, description, sheet, line
 - `motor_schedule.csv`: motor, HP, FLA, drive, protection, wire size, sheet, column
+- `distribution_schedule.csv`: every distribution branch, what it feeds, its load, the
+  calculated rating and wire beside the ones drawn, and the total
 - `xref_report.csv`: every contact, its type and location, and where its coil/device is
 - `terminal_report.csv`: every terminal by strip: wire number, panel side, field side, sheet, line
 - `project.json`: the whole drawing model (a future editor will load this)
@@ -432,6 +434,7 @@ renumbering the rest (Project tab > **Sheet sections**):
 | Section | Starts at |
 |---|---|
 | Title page, sheet index | 1, 2 (each can be turned off) |
+| Distribution sheets | 6 (only when there are branches) |
 | Motor power sheets | 10 |
 | PLC / IO sheets | 70 |
 
@@ -469,8 +472,8 @@ Sheet 4 shows where the power comes in and everything before the branches
   incoming L1 / L2 / L3 / PE connections.
 - **Main disconnect:** fused disconnect (switch DS1 over fuses FU1), circuit
   breaker, or non-fused disconnect, with tag and ratings. Its load side becomes
-  the main bus, which continues to the motor sheets ("TO SHEET 10"); the motor
-  sheets say "FROM SHEET 4". **FLA** is written at the disconnect: the sum of
+  the main bus, which continues to the distribution sheets ("TO SHEET 6"), or
+  straight to the motor sheets ("TO SHEET 10") when there are no branches. **FLA** is written at the disconnect: the sum of
   the motor FLAs plus **Other loads**, or the **Panel FLA** you type.
 - **Unbranched devices:** surge protective device (SPD), voltage test points
   (VTP, e.g. GracePort), power meter (PM), phase monitor relay (PMR) or any
@@ -481,6 +484,47 @@ Sheet 4 shows where the power comes in and everything before the branches
 
 The title page lists the power source, main disconnect, fault current and
 SCCR. Turn the sheet off or move it under **Sheet sections**.
+
+## Distribution sheets (auto-sized branches)
+
+![Distribution sheet](docs/sheet_distribution.png)
+
+The **Distribution** tab lists the branches off the main bus: one breaker (CB) or set
+of fuses (FU) each. They're drawn from sheet 6 (Project tab > **Sheet sections**),
+four per sheet, with the horizontal or the vertical bus like the motor sheets. The main
+power sheet's bus then goes TO SHEET 6.
+
+| column | example | notes |
+|---|---|---|
+| Tag | | blank = from the column reference (CB600, FU602 ...) |
+| Description | Conveyors 1-3 | under the branch |
+| Feeds motors | M101 M102 M103 | motors on this branch. They move to their own motor sheet(s), whose bus says FROM CB600, SHEET 6, and the branch says TO SHEET 11 |
+| Max amps | 16 | the load's maximum current. With motors listed it's added to them (heaters, lights on the same branch) |
+| Continuous | YES / NO | YES (3 hours or more, most panel loads) sizes at 125% |
+| Protection | CB / FU | |
+| Rating, Wire size | blank | blank = calculated. A value you type is drawn, with a warning if it's outside the code |
+| Goes to | XFMR T1 | written under the branch (TO XFMR T1); blank = its motor sheet |
+| Load at | PANEL / FIELD | FIELD puts terminals on the power strip where the branch leaves the panel |
+| Strip, Wire type | | as on the motor list |
+
+**How it sizes** (`elecad/sizing.py`, 2023 NEC, copper; the Calculated column shows the
+result as you type, and hovering it shows the rule):
+
+- **Motor current:** Table 430.250 by HP and volts (480 V uses the 460 V column), or the
+  FLA when the table has no entry.
+- **Branch feeding motors:** wire at least 125% of the largest motor + the others + other
+  load (430.24). Protection no more than the largest motor's branch protection + the other
+  motors' currents + other load, rounded down to a standard size (430.62(A), 430.63). The
+  motor's branch protection is its Rating if typed, else Table 430.52 (breaker 250%,
+  time-delay fuse 175%, non-time-delay 300%, MCP 800%).
+- **Other loads:** wire and protection at 125% of continuous + 100% of non-continuous load,
+  next standard size up (215.2, 240.4(B)), #14 / #12 / #10 held to 15 / 20 / 30 A (240.4(D)).
+- **Wire:** Table 310.16, 75 C column (60 C is a setting on the Distribution tab, with the
+  fuse type). Standard ratings from 240.6(A), including 10 A; fuses also 1, 3, 6 A.
+
+Branch loads that aren't motors are added to the panel FLA at the main disconnect. Motors not on any branch stay on the main
+bus (the bus on the last distribution sheet goes TO SHEET 10). Single-phase supplies draw
+2-pole branches, or a 1-pole breaker on L1 with the neutral straight through at 120 / 277 V.
 
 ## Your own title block
 
@@ -549,6 +593,11 @@ preview; a drawing-area setting comes with the sheet sections in the plan.
   main sheets), panel FLA at the main disconnect
 - [x] v0.20: Vertical bus option for motor sheets (L1-L3 down the left,
   branches across, horizontal power symbols)
+- [x] v0.21: Distribution sheets from sheet 6: one breaker or fuse set per branch off
+  the main bus, rating and wire auto-sized from the branch's max amps (NEC 2023 sizing
+  engine), motors fed per branch on their own motor sheets, distribution schedule
+- [ ] Auto-size the motor branches themselves (protection and wire on the motor sheets)
+- [ ] Transformers and AC control at sheet 30, fed from a distribution branch
 - [ ] Draw transformers, 120V control and safety circuits using your wire types
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically
 - [ ] Field device power/common terminals (+24V, 0V) and terminal strip layout sheets

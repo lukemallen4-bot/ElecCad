@@ -8,7 +8,7 @@ plus the table row it came from:
      "left": 0.14, "top": 0.38, "width": 0.06, "height": 0.14}
 
 I/O sheets get one box per rung (click anywhere on the rung). Power sheets get
-one box per motor branch, with a box per device on top of it, so a click on
+one box per motor branch (distribution sheets: per branch), with a box per device on top of it, so a click on
 the breaker opens the breaker's column and a click elsewhere opens the motor.
 Device boxes come from the symbols' real extents in the DXF.
 """
@@ -80,6 +80,24 @@ def sheet_hotspots(sheet: Sheet, dxf_path: Path, row_of: dict[int, int],
                 spots.append({"table": "motors", "row": row,
                               "field": POWER_FIELD.get(s.symbol, "motor_tag"), "tag": s.tag,
                               **_box(*e, pad=0.04, paper=paper)})
+    elif sheet.kind == "dist":
+        half = PGEO["branch_spacing"] / 2 - 0.05
+        y0 = PGEO["bus_y"][-1] - 0.1
+        bottom = PGEO["drive_y"] - 0.9
+        for f in sheet.feeders:
+            row = row_of.get(id(f.dist))
+            if row is None:
+                continue
+            spots.append({"table": "distribution", "row": row, "field": "description",
+                          "tag": f.dist.tag,
+                          **_box(*T(f.x - half, bottom), *T(f.x + half, y0), paper=paper)})
+            for s in f.symbols:
+                x, y = T(s.x, s.y)
+                e = ext.get((round(x, 3), round(y, 3)))
+                if e:
+                    spots.append({"table": "distribution", "row": row,
+                                  "field": "to" if s.symbol.startswith("DEST") else "rating",
+                                  "tag": s.tag, **_box(*e, pad=0.04, paper=paper)})
     else:
         half = GEO["rung_spacing"] / 2
         for r in sheet.rungs:

@@ -85,6 +85,8 @@ SPECIAL_NAMES = {
     "SRC3": "SRC3_EC",
     "SRC2": "SRC2_EC",
     "SRC2N": "SRC2N_EC",
+    "DEST3": "DEST3_EC",        # where a distribution branch goes (TO SHEET 12)
+    "DEST2": "DEST2_EC",
 }
 
 # Default family when it has to come from the tag and the tag doesn't say.

@@ -169,3 +169,8 @@ select.inline { width: auto; padding: 5px 8px; }
 #wireTypesTable td.muted { color: var(--muted); font-size: 12px; padding: 0 8px; }
 #wiresTable td { white-space: nowrap; }
 #wiresTable select { width: auto; min-width: 90px; display: inline-block; }
+
+/* Distribution: calculated sizes beside the editable cells */
+table.grid td.calc { padding: 3px 8px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+table.grid td.calc b { color: inherit; font-weight: 600; }
+.distSettings { margin-top: 12px; max-width: 760px; }

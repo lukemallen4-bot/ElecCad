@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from .model import IOPoint, Motor, PlacedSymbol, Project, Rung, Sheet, Terminal, Wire
-from .power_layout import build_power_sheets
+from .model import DistBranch, IOPoint, Motor, PlacedSymbol, Project, Rung, Sheet, Terminal, Wire
+from .power_layout import PGEO, build_power_sheets
 
 # ---- Sheet geometry (inches, 11x17 / ANSI B landscape) -----------------
 GEO = {
@@ -70,34 +70,71 @@ def make_address(io: IOPoint, platform: str) -> str:
 # Sheet sections: where each kind of sheet starts. Title page and sheet index
 # are sheets 1 and 2; the rest start at a number you can change.
 SECTIONS = {"title_page": "yes", "sheet_index": "yes", "main_sheet": "yes", "main_power": "4",
-            "motors": "10", "plc_io": "70"}
+            "distribution": "6", "motors": "10", "plc_io": "70"}
 
 
 def section_starts(project: Project) -> dict[str, int]:
     sec = {**SECTIONS, **{k: v for k, v in project.sections.items() if str(v).strip()}}
     return {"motors": int(sec["motors"]), "plc_io": int(sec["plc_io"]),
             "main_power": int(sec["main_power"]), "main_sheet": sec["main_sheet"] == "yes",
+            "distribution": int(sec["distribution"]),
             "title_page": sec["title_page"] == "yes", "sheet_index": sec["sheet_index"] == "yes"}
 
 
+def _sheets_for(n: int) -> int:
+    per = PGEO["branches_per_sheet"]
+    return (n + per - 1) // per
+
+
 def build_project(project: Project, points: list[IOPoint],
-                  modules: dict[int, str], motors: list[Motor] = ()) -> Project:
-    """Title page and index, then power sheets, then I/O sheets grouped by
-    (I/O type, slot); each section starts at its own sheet number."""
+                  modules: dict[int, str], motors: list[Motor] = (),
+                  dist: list[DistBranch] = ()) -> Project:
+    """Title page and index, main power, distribution, motor power sheets, then
+    I/O sheets grouped by (I/O type, slot); each section starts at its own
+    sheet number. Motors fed by a distribution branch get their own motor
+    sheet(s), whose bus comes from that branch."""
     sec = section_starts(project)
+    motors, dist = list(motors), list(dist)
     if sec["title_page"]:
         project.sheets.append(Sheet(number=1, title="TITLE PAGE", kind="title"))
     if sec["sheet_index"]:
         project.sheets.append(Sheet(number=2, title="SHEET INDEX", kind="index"))
+
+    # Which motors hang off which bus: the main bus first, then each branch.
+    fed = {t: d for d in dist for t in d.feeds}
+    groups: list[tuple[DistBranch | None, list[Motor]]] = [(None, [m for m in motors
+                                                                   if m.motor_tag.upper() not in fed])]
+    groups += [(d, [m for m in motors if fed.get(m.motor_tag.upper()) is d]) for d in dist]
+    groups = [(d, ms) for d, ms in groups if ms]
+    sheet_no = sec["motors"]
+    for d, ms in groups:          # where each group's motor sheets start
+        if d is not None:
+            d.to_sheet = sheet_no
+        sheet_no += _sheets_for(len(ms))
+    main_bus_motors = bool(groups and groups[0][0] is None)
+
+    main_from = f"FROM SHEET {sec['main_power']}" if sec["main_sheet"] else "FROM MAIN DISCONNECT"
     if sec["main_sheet"]:
         from .main_layout import build_main_sheet
-        if sec["main_power"] >= sec["motors"]:
-            raise ValueError("the main power sheet must come before the motor sheets")
-        project.sheets.append(build_main_sheet(project, sec["main_power"],
-                                               sec["motors"] if motors else None))
-    sheet_no = build_power_sheets(project, list(motors), sec["motors"],
-                                  f"FROM SHEET {sec['main_power']}" if sec["main_sheet"]
-                                  else "FROM MAIN DISCONNECT")
+        if sec["main_power"] >= (sec["distribution"] if dist else sec["motors"]):
+            raise ValueError("the main power sheet must come before the "
+                             + ("distribution" if dist else "motor") + " sheets")
+        to = sec["distribution"] if dist else (sec["motors"] if motors else None)
+        project.sheets.append(build_main_sheet(project, sec["main_power"], to))
+    if dist:
+        from .dist_layout import build_dist_sheets
+        end = build_dist_sheets(project, dist, sec["distribution"], main_from,
+                                sec["motors"] if main_bus_motors else None)
+        if end > sec["motors"]:
+            raise ValueError(f"the distribution sheets ({sec['distribution']} to {end - 1}) run "
+                             f"into the motor sheets at {sec['motors']}; move the motor start "
+                             "up on the Project tab")
+        main_from = f"FROM SHEET {end - 1}"
+    sheet_no = sec["motors"]
+    for d, ms in groups:
+        src = main_from if d is None else \
+            f"FROM {d.tag}, SHEET {next(s.number for s in project.sheets for f in s.feeders if f.dist is d)}"
+        sheet_no = build_power_sheets(project, ms, sheet_no, src)
     if motors and sheet_no > sec["plc_io"]:
         raise ValueError(f"the motor sheets ({sec['motors']} to {sheet_no - 1}) run into the "
                          f"PLC/IO section at {sec['plc_io']}; move the PLC/IO start up "

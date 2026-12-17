@@ -122,7 +122,9 @@ def full_load_amps(project: Project, motors=None) -> str:
         return s["fla"].upper() if s["fla"].upper().endswith("A") else f"{s['fla']}A"
     if motors is None:
         motors = [b.motor for sh in project.sheets for b in sh.branches]
-    total = sum(_amps(m.fla) for m in motors) + _amps(s["other_fla"])
+    # Loads on distribution branches that aren't motors count too.
+    other = sum(_amps(f.dist.max_amps) for sh in project.sheets for f in sh.feeders)
+    total = sum(_amps(m.fla) for m in motors) + _amps(s["other_fla"]) + other
     return f"{total:g}A" if total else ""
 
 

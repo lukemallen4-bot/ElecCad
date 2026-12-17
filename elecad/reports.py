@@ -23,6 +23,7 @@ def write_wire_list(project: Project, out_dir: Path) -> Path:
             groups = [(r.line_ref, r.wires, None, r.io) for r in sheet.rungs]
             groups += [(b.col_ref, b.wires, b.motor, b.motor) for b in sheet.branches]
             groups += [(c.col_ref, c.wires, None, None) for c in sheet.columns]
+            groups += [(f.col_ref, f.wires, f.dist, f.dist) for f in sheet.feeders]
             for ref, wires, motor, owner in groups:
                 for wire in wires:
                     if wire.number:
@@ -50,6 +51,32 @@ def write_motor_schedule(project: Project, out_dir: Path) -> Path | None:
                         m.drive_model, m.prot_tag, m.rating, m.disc_tag, m.disc_rating,
                         m.wire_size,
                         sheet.number, b.col_ref])
+    return path
+
+
+def write_dist_schedule(project: Project, out_dir: Path) -> Path | None:
+    """Load summary: every distribution branch, what it feeds, the calculated
+    sizes beside the ones drawn, and the main bus total."""
+    rows = [(s, f) for s in project.sheets for f in s.feeders]
+    if not rows:
+        return None
+    path = out_dir / "distribution_schedule.csv"
+    with path.open("w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["TAG", "DESCRIPTION", "FEEDS", "LOAD A", "SIZED FOR A", "RULE",
+                    "PROTECTION", "CALC RATING", "RATING", "MAX RATING", "CALC WIRE", "WIRE",
+                    "GOES TO", "SHEET", "COLUMN"])
+        total = 0.0
+        for sheet, f in rows:
+            d = f.dist
+            total += d.load
+            w.writerow([d.tag, d.description, " ".join(d.feeds), f"{d.load:g}", f"{d.design:g}",
+                        d.rule, d.protection, d.calc_rating, d.rating, d.max_rating,
+                        d.calc_wire, d.wire_size,
+                        d.to or (f"SHEET {d.to_sheet}" if d.to_sheet else ""),
+                        sheet.number, f.col_ref])
+        w.writerow([])
+        w.writerow(["TOTAL", "all distribution branches", "", f"{total:g}"])
     return path
 
 

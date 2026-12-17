@@ -26,7 +26,7 @@ from . import ace
 from .model import PlacedSymbol, Project
 
 COILS = {"CR"}
-POWER_PARENTS = {"DISC3", "CB3", "MCP3", "FU3", "VFD"}
+POWER_PARENTS = {"DISC3", "CB3", "MCP3", "FU3", "VFD", "CB2", "FU2", "CB1P", "FU1P"}
 CHILD_KIND = {"NO": "NO", "NC": "NC", "DOL": "PWR"}
 
 
@@ -53,8 +53,9 @@ def _all_symbols(project: Project) -> list[Placed]:
     for sheet in project.sheets:
         for rung in sheet.rungs:
             out += [Placed(s, sheet.number, rung.line_ref) for s in rung.symbols]
-        for b in sheet.branches:
-            out += [Placed(s, sheet.number, b.col_ref) for s in b.symbols]
+        for b in list(sheet.branches) + list(sheet.feeders):
+            out += [Placed(s, sheet.number, b.col_ref) for s in b.symbols
+                    if not s.symbol.startswith("DEST")]
     return out
 
 

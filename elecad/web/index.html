@@ -30,6 +30,7 @@
 <nav class="tabs">
   <button data-tab="project" class="active">Project</button>
   <button data-tab="main">Main power <span class="count" id="cntMain">0</span></button>
+  <button data-tab="distribution">Distribution <span class="count" id="cntDist">0</span></button>
   <button data-tab="motors">Motors <span class="count" id="cntMotors">0</span></button>
   <button data-tab="io">I/O <span class="count" id="cntIo">0</span></button>
   <button data-tab="terminals">Terminals</button>
@@ -122,6 +123,29 @@
         </table>
         <button id="addMainDevice" class="small">+ Add device</button>
       </div>
+    </div>
+  </section>
+
+  <!-- Distribution -->
+  <section id="tab-distribution" class="tab">
+    <div class="toolbar">
+      <button data-act="add" data-table="distribution">+ Add branch</button>
+      <button data-act="dup" data-table="distribution">Duplicate</button>
+      <button data-act="del" data-table="distribution">Delete selected</button>
+      <span class="hint">One breaker or set of fuses per branch off the main bus (sheet 6 on).
+        Leave Rating and Wire size blank and they're sized from the max amps (NEC 2023);
+        a value you type wins, with a warning if it's outside the code.</span>
+    </div>
+    <div class="tablewrap"><table class="grid" id="distributionTable"></table></div>
+    <div class="issues" id="distributionIssues"></div>
+    <div class="card distSettings">
+      <h2>Sizing</h2>
+      <p class="hint">Feeding motors: wire at 125% of the largest motor's full-load current plus
+        the rest (430.24), protection no more than the largest motor branch rating plus the other
+        motors (430.62). Other loads: wire and protection at 125% of continuous load, next standard
+        size up (240.4, 240.6). Motor currents come from Table 430.250 by HP and volts, else the FLA.
+        Copper conductors. distribution_schedule.csv lists every branch.</p>
+      <div id="distSettingsForm" class="form"></div>
     </div>
   </section>
 

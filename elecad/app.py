@@ -197,7 +197,8 @@ def make_handler(state: State):
                 body = self._body()
                 handler = {
                     "/api/project": self._set_project,
-                    "/api/validate": lambda b: {"issues": self._issues(b["data"])},
+                    "/api/validate": lambda b: {"issues": self._issues(b["data"]),
+                                                "sizing": D.sizing_table(b["data"])},
                     "/api/save": self._save,
                     "/api/open": self._open,
                     "/api/import": self._import,

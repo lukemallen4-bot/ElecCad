@@ -18,7 +18,7 @@ def all_terminals(project: Project) -> list[tuple[int, int, Terminal]]:
     for sheet in project.sheets:
         for rung in sheet.rungs:
             out += [(sheet.number, rung.line_ref, t) for t in rung.terminals]
-        for b in sheet.branches:
+        for b in list(sheet.branches) + list(sheet.feeders):
             out += [(sheet.number, b.col_ref, t) for t in b.terminals]
     return out
 
@@ -47,7 +47,7 @@ def _fill_wire_refs(project: Project) -> None:
     names = {f"<{t.key}>": f"{t.strip}-{t.number}"
              for _, _, t in all_terminals(project) if t.key}
     for sheet in project.sheets:
-        for group in [r.wires for r in sheet.rungs] + [b.wires for b in sheet.branches]:
+        for group in [r.wires for r in sheet.rungs] + [b.wires for b in sheet.branches] + [f.wires for f in sheet.feeders]:
             for w in group:
                 w.from_ref = names.get(w.from_ref, w.from_ref)
                 w.to_ref = names.get(w.to_ref, w.to_ref)

@@ -226,6 +226,18 @@ def draw_src3(blk, xs=PX, names=("L1", "L2", "L3")):
     _attdef(blk, "TAG1", -0.4, 0.06, h=0.09, align=TextEntityAlignment.MIDDLE_RIGHT)
 
 
+def draw_dest(blk, xs=PX):
+    """Where a distribution branch goes: an arrow on each pole (wire comes in
+    from above at y = 0), with the destination, description and load under it."""
+    for x in xs:
+        blk.add_line((x, 0.0), (x, -0.08))
+        blk.add_lwpolyline([(x - 0.045, -0.08), (x + 0.045, -0.08), (x, -0.17)], close=True)
+    _attdef(blk, "DEST", 0, -0.36, h=0.08, align=TextEntityAlignment.TOP_CENTER)
+    _attdef(blk, "DESC1", 0, -0.5, align=TextEntityAlignment.TOP_CENTER)
+    _attdef(blk, "DESC2", 0, -0.62, align=TextEntityAlignment.TOP_CENTER)
+    _attdef(blk, "AMPS", 0, -0.74, h=0.06, align=TextEntityAlignment.TOP_CENTER)
+
+
 def _ground(blk, x, y):
     for w, dy in ((0.1, 0), (0.065, -0.04), (0.03, -0.08)):
         blk.add_line((x - w, y + dy), (x + w, y + dy))
@@ -379,6 +391,8 @@ POWER_SYMBOLS = {
     "PMR3": _box3("PMR", False),
     "DEV3": _box3("", True),
     # 1-pole versions: L1 of a 120 / 277 V supply (the neutral isn't switched)
+    "DEST3": draw_dest,
+    "DEST2": lambda blk: draw_dest(blk, PX2),
     "CB1P": lambda blk: draw_cb3(blk, (0.0,)),
     "FU1P": lambda blk: draw_fu3(blk, (0.0,)),
     "MDISC1P": lambda blk: draw_disc3(blk, field=False, xs=(0.0,)),
@@ -442,6 +456,8 @@ CONNECTIONS = {
     **{k: [(2, i + 1, x, 0.55, pin) for i, (x, pin) in enumerate(zip(PX2, ("L1", "L2")))]
        for k in ("SPD2", "VTP2", "METER2", "PMR2", "DEV2")},
     "SRC2": [(8, i + 1, x, 0.0, pin) for i, (x, pin) in enumerate(zip(PX2, ("L1", "L2")))],
+    "DEST3": [(2, i + 1, x, 0.0, pin) for i, (x, pin) in enumerate(zip(PX, ("L1", "L2", "L3")))],
+    "DEST2": [(2, i + 1, x, 0.0, pin) for i, (x, pin) in enumerate(zip(PX2, ("1", "2")))],
     "SRC2N": [(8, i + 1, x, 0.0, pin) for i, (x, pin) in enumerate(zip(PX2, ("L1", "N")))],
     "VFD": _three_pole(("L1", "L2", "L3"), ("T1", "T2", "T3"), 0.75, -0.75),
     "DOL": _three_pole(("L1", "L2", "L3"), ("T1", "T2", "T3"), 0.75, -0.75),

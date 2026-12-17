@@ -89,7 +89,7 @@ def _invisible_block(doc, name: str, values: dict[str, str], visible: dict | Non
 
 def _draw_wd_m(msp, project: Project, sheet: Sheet) -> None:
     """WD_M: the drawing settings block ACADE looks for (inserted at 0,0)."""
-    power = sheet.kind == "power"
+    power = sheet.kind in ("power", "dist")
     across = power and vbus_transform(project) is not None   # vertical bus
     values = {
         "SHEET": str(sheet.number),
@@ -119,10 +119,11 @@ def _draw_wd_m(msp, project: Project, sheet: Sheet) -> None:
 def _draw_ladder_ref(msp, sheet: Sheet) -> None:
     """WD_MLRH / WD_MLRV: the ladder's first line reference, which tells ACADE
     where the ladder is, its first number and its rung spacing."""
-    if sheet.kind == "power":
-        if not sheet.branches:
+    if sheet.kind in ("power", "dist"):
+        cols = sheet.branches or sheet.feeders
+        if not cols:
             return
-        name, first = "WD_MLRV", sheet.branches[0].col_ref
+        name, first = "WD_MLRV", cols[0].col_ref
         at = (PGEO["first_branch_x"], PGEO["bus_y"][0])
         visible = {"RUNGFIRST": (0, PGEO["col_ref_y"] - PGEO["bus_y"][0],
                                  TextEntityAlignment.BOTTOM_CENTER)}
@@ -310,16 +311,16 @@ def _dot(msp, x, y, layer="WIRES"):
     msp.add_blockref(ensure_dot(msp.doc), (x, y), dxfattribs={"layer": layer})
 
 
-def _draw_bus(msp, project: Project, sheet: Sheet) -> None:
+def _draw_bus(msp, project: Project, sheet: Sheet, names=("L1", "L2", "L3")) -> None:
     x0, x1 = PGEO["bus_left_x"], PGEO["bus_right_x"]
     bus = _wire_layer(msp, project, "power")
-    for y, name in zip(PGEO["bus_y"], ("L1", "L2", "L3")):
+    for y, name in zip(PGEO["bus_y"], names):
         msp.add_line((x0, y), (x1, y), dxfattribs={"layer": bus})
         _text(msp, name, x0 - 0.08, y, layer="TEXT", align=TextEntityAlignment.MIDDLE_RIGHT)
     top = PGEO["bus_y"][0] + 0.12
     _text(msp, f"{project.supply}  {sheet.bus_from}", x0, top, h=0.08, layer="TEXT")
     if sheet.bus_to:
-        _text(msp, sheet.bus_to, x1, PGEO["bus_y"][-1] - 0.12, h=0.08, layer="TEXT",
+        _text(msp, sheet.bus_to, x1, PGEO["bus_y"][len(names) - 1] - 0.12, h=0.08, layer="TEXT",
               align=TextEntityAlignment.TOP_RIGHT)
 
 
@@ -356,12 +357,12 @@ def _draw_branches(msp, project: Project, sheet: Sheet, horizontal: bool = False
             _insert_symbol(msp, s, extra, horizontal)
 
 
-def _draw_vertical_bus(msp, project: Project, sheet: Sheet, T) -> None:
+def _draw_vertical_bus(msp, project: Project, sheet: Sheet, T, names=("L1", "L2", "L3")) -> None:
     """L1-L3 down the left of the sheet, drawn where vbus_transform puts them."""
     bus = _wire_layer(msp, project, "power")
     (xa, top), (_, bottom) = T(PGEO["bus_left_x"], 0), T(PGEO["bus_right_x"], 0)
-    xs = [T(0, y)[0] for y in PGEO["bus_y"]]
-    for x, name in zip(xs, ("L1", "L2", "L3")):
+    xs = [T(0, y)[0] for y in PGEO["bus_y"][:len(names)]]
+    for x, name in zip(xs, names):
         msp.add_line((x, top), (x, bottom), dxfattribs={"layer": bus})
         _text(msp, name, x, top + 0.08, layer="TEXT", align=TextEntityAlignment.BOTTOM_CENTER)
     _text(msp, project.supply, xs[0] - 0.1, top + 0.42, h=0.08, layer="TEXT",
@@ -400,16 +401,54 @@ def _turn(msp, entities, T) -> None:
 
 def _draw_vertical_ladder_ref(msp, sheet: Sheet, T) -> None:
     """WD_MLRH for branches running across: first line number left of the bus."""
-    if not sheet.branches:
+    cols = sheet.branches or sheet.feeders
+    if not cols:
         return
     at = T(PGEO["first_branch_x"], PGEO["bus_y"][0])
     dx = PGEO["bus_y"][0] - PGEO["col_ref_y"]
-    values = {"RUNGFIRST": str(sheet.branches[0].col_ref),
+    values = {"RUNGFIRST": str(cols[0].col_ref),
               "RUNGDIST": str(PGEO["branch_spacing"]),
               "RUNGCNT": str(PGEO["branches_per_sheet"])}
     _invisible_block(msp.doc, "WD_MLRH", values,
                      {"RUNGFIRST": (dx, 0, TextEntityAlignment.MIDDLE_RIGHT)})
     msp.add_blockref("WD_MLRH", at, dxfattribs={"layer": "LINENO"}).add_auto_attribs(values)
+
+
+def _draw_feeders(msp, project: Project, sheet: Sheet, horizontal: bool = False) -> None:
+    """Distribution branches, drawn like motor branches: dot on the bus,
+    breaker / fuses, the load wire with its size, the destination arrows."""
+    from .dist_layout import names, pole_xs
+    conds = names(project)
+    for i, f in enumerate(sheet.feeders):
+        d = f.dist
+        if i:
+            _text(msp, str(f.col_ref), f.x, PGEO["col_ref_y"], layer="LINENO",
+                  align=TextEntityAlignment.BOTTOM_CENTER)
+        layer = _wire_layer(msp, project, "power", d, d.wire_type)
+        for x, y in zip(pole_xs(f.x, len(conds)), PGEO["bus_y"]):
+            _dot(msp, x, y, layer)
+        size = d.wire_size
+        if size and WT.by_type(project):          # e.g. "#8 AWG BLK"
+            color, awg = WT.spec(project, "power", d, d.wire_type)
+            size = f"{size} {color}"
+        size_done = False
+        for w in f.wires:
+            msp.add_line(w.start, w.end, dxfattribs={"layer": layer})
+            if not (w.number and w.show_label):
+                continue
+            mid_y = (w.start[1] + w.end[1]) / 2
+            _wire_number(msp, w.number, w.start[0], mid_y, vertical=True)
+            if not size_done and size:
+                _text(msp, size, f.x + 0.38, mid_y, h=0.06, layer="TEXT",
+                      align=TextEntityAlignment.MIDDLE_LEFT)
+                size_done = True
+        _draw_terminals(msp, f.terminals, horizontal)
+        for s in f.symbols:
+            extra = {}
+            if s.description:
+                lines = textwrap.wrap(s.description, 18)[:2] + ["", ""]
+                extra = {"DESC1": lines[0], "DESC2": lines[1]}
+            _insert_symbol(msp, s, extra, horizontal)
 
 
 def _draw_main(msp, project: Project, sheet: Sheet) -> None:
@@ -491,7 +530,7 @@ def write_sheet(project: Project, sheet: Sheet, out_dir: Path) -> Path:
         blk = doc.blocks.new(name)
         (cover.draw_title_page if sheet.kind == "title" else cover.draw_index)(blk, project, sheet)
         msp.add_blockref(name, (0, 0), dxfattribs={"layer": "TITLE"})
-    elif sheet.kind == "power" and vbus_transform(project):
+    elif sheet.kind in ("power", "dist") and vbus_transform(project):
         _draw_vertical_ladder_ref(msp, sheet, vbus_transform(project))
     elif sheet.kind != "main":
         _draw_ladder_ref(msp, sheet)
@@ -508,6 +547,17 @@ def write_sheet(project: Project, sheet: Sheet, out_dir: Path) -> Path:
     elif sheet.kind == "power":
         _draw_bus(msp, project, sheet)
         _draw_branches(msp, project, sheet)
+    elif sheet.kind == "dist" and vbus_transform(project):
+        from .dist_layout import names
+        T = vbus_transform(project)
+        before = {e.dxf.handle for e in msp}
+        _draw_feeders(msp, project, sheet, horizontal=True)
+        _turn(msp, [e for e in list(msp) if e.dxf.handle not in before], T)
+        _draw_vertical_bus(msp, project, sheet, T, names(project))
+    elif sheet.kind == "dist":
+        from .dist_layout import names
+        _draw_bus(msp, project, sheet, names(project))
+        _draw_feeders(msp, project, sheet)
     else:
         _draw_rails(msp, project, sheet)
         _draw_module(msp, sheet)

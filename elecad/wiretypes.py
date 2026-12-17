@@ -114,7 +114,7 @@ def layer_name(color: str, awg: str) -> str:
 
 def classify(sheet: Sheet, wire: Wire | None = None, rail: str = "") -> str:
     """Which wire type a wire is. rail: '+24VDC' or '0VDC' for rails and supply lines."""
-    if sheet.kind in ("power", "main"):
+    if sheet.kind in ("power", "main", "dist"):
         return "power"
     refs = rail or f"{wire.from_ref} {wire.to_ref}"
     if "+24VDC" in refs:

@@ -448,7 +448,8 @@
     "main_sheet": "yes",
     "main_power": "4",
     "motors": "10",
-    "plc_io": "70"
+    "plc_io": "70",
+    "distribution": "6"
   },
   "main_power": {
     "volts": "480",
@@ -492,6 +493,68 @@
       "protection": "FU",
       "rating": "2A",
       "model": ""
+    }
+  ],
+  "dist_settings": {
+    "conductor_temp": "75",
+    "fuse_type": "TIME-DELAY"
+  },
+  "distribution": [
+    {
+      "tag": "",
+      "description": "Conveyors 1-3",
+      "feeds": "M101 M102 M103",
+      "max_amps": "",
+      "continuous": "YES",
+      "protection": "CB",
+      "rating": "",
+      "wire_size": "",
+      "to": "",
+      "location": "PANEL",
+      "terminal_strip": "",
+      "wire_type": ""
+    },
+    {
+      "tag": "",
+      "description": "Sorter induct and takeaway",
+      "feeds": "M104 M106",
+      "max_amps": "",
+      "continuous": "YES",
+      "protection": "CB",
+      "rating": "",
+      "wire_size": "",
+      "to": "",
+      "location": "PANEL",
+      "terminal_strip": "",
+      "wire_type": ""
+    },
+    {
+      "tag": "",
+      "description": "Panel cooling unit",
+      "feeds": "",
+      "max_amps": "4.5",
+      "continuous": "YES",
+      "protection": "FU",
+      "rating": "",
+      "wire_size": "",
+      "to": "AC-1",
+      "location": "PANEL",
+      "terminal_strip": "",
+      "wire_type": ""
+    },
+    {
+      "tag": "",
+      "description": "Lighting panel LP-1",
+      "feeds": "",
+      "max_amps": "16",
+      "continuous": "YES",
+      "protection": "CB",
+      "rating": "",
+      "wire_size": "",
+      "to": "LP-1",
+      "location": "FIELD",
+      "terminal_strip": "",
+      "wire_type": ""
     }
   ]
 }

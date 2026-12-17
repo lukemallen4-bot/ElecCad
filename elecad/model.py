@@ -50,6 +50,32 @@ class Motor:
 
 
 @dataclass
+class DistBranch:
+    """One row from the distribution list: a breaker or fuses off the main bus,
+    feeding motors (their motor sheets) or any other load. Sizes left blank are
+    calculated (sizing.py) and the results kept here for drawing and reports."""
+    tag: str                        # e.g. CB600; generated if blank
+    description: str
+    feeds: list[str] = field(default_factory=list)   # motor tags it feeds
+    max_amps: str = ""              # other load amps (all of it if no motors)
+    continuous: bool = True
+    protection: str = "CB"          # "CB" or "FU"
+    rating: str = ""                # as drawn (typed, else calculated)
+    wire_size: str = ""             # as drawn (typed, else calculated)
+    to: str = ""                    # where it goes; blank = its motor sheet
+    location: str = "PANEL"         # PANEL or FIELD (FIELD gets a terminal)
+    strip: str = ""
+    wire_type: str = ""
+    load: float = 0.0               # calculated: amps carried
+    design: float = 0.0             # calculated: amps the conductor must carry
+    calc_rating: str = ""           # calculated suggestion
+    calc_wire: str = ""
+    max_rating: str = ""            # 430.62 maximum (motor feeders)
+    rule: str = ""
+    to_sheet: int | None = None     # first motor sheet it feeds
+
+
+@dataclass
 class Wire:
     number: str                     # wire number shown on the drawing ("" = rail)
     start: tuple[float, float]
@@ -105,6 +131,17 @@ class Branch:
 
 
 @dataclass
+class Feeder:
+    """One distribution branch drawn on a distribution sheet."""
+    col_ref: int
+    x: float
+    dist: DistBranch
+    symbols: list[PlacedSymbol] = field(default_factory=list)
+    wires: list[Wire] = field(default_factory=list)
+    terminals: list[Terminal] = field(default_factory=list)
+
+
+@dataclass
 class Column:
     """A vertical 3-phase column on the main power sheet: the main disconnect,
     or one unbranched device (surge suppressor, test points, meter ...)."""
@@ -121,7 +158,8 @@ class Sheet:
     number: int
     title: str
     kind: str = "io"                # "io" (PLC I/O ladder), "power" (motor branches),
-                                    # "main" (main power), "title" (title page) or
+                                    # "main" (main power), "dist" (distribution),
+                                    # "title" (title page) or
                                     # "index" (sheet index)
     io_type: str = ""               # I/O sheets: "DI" or "DO"
     slot: int = 0                   # I/O sheets: PLC slot
@@ -131,6 +169,7 @@ class Sheet:
     bus_from: str = ""              # power sheets: where the bus comes from
     bus_to: str = ""                # power sheets: where the bus continues
     columns: list[Column] = field(default_factory=list)   # main power sheet
+    feeders: list[Feeder] = field(default_factory=list)   # distribution sheets
 
 
 @dataclass
@@ -151,6 +190,7 @@ class Project:
     sections: dict = field(default_factory=dict)   # sheet sections (layout.SECTIONS)
     main_power: dict = field(default_factory=dict)  # source and main disconnect (main_layout.py)
     main_devices: list[dict] = field(default_factory=list)  # unbranched devices on the main sheet
+    distribution: dict = field(default_factory=dict)  # sizing settings (dist_layout.py)
     strip_inputs: str = "TB1"       # default terminal strips ("" = no terminals)
     strip_outputs: str = "TB2"
     strip_power: str = "TBP"

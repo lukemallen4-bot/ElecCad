@@ -28,10 +28,12 @@ from datetime import date
 from pathlib import Path
 
 from .layout import INPUT_DEVICES, OUTPUT_DEVICES, build_project
-from .model import IOPoint, Motor, Project
+from .model import DistBranch, IOPoint, Motor, Project
 from . import wiretypes as WT
 from . import titleblock as TB
 from . import main_layout as ML
+from . import dist_layout as DL
+from . import sizing as Z
 
 FILE_SUFFIX = ".eccad.json"
 
@@ -115,8 +117,8 @@ MAIN_FIELDS = [
     _col("disc_tag", "Disconnect tag", default="DS1"),
     _col("disc_rating", "Disconnect rating", default="100A"),
     _col("fuse_rating", "Fuse rating", hint="fused disconnect only, e.g. 100A CLASS J"),
-    _col("other_fla", "Other loads (A)", hint="amps of loads that aren't motors (heaters, lights, control power); added to the FLA"),
-    _col("fla", "Panel FLA", hint="blank = sum of the motor FLAs + other loads; shown at the main disconnect"),
+    _col("other_fla", "Other loads (A)", hint="amps of loads that aren't motors (heaters, lights, control power) and aren't on the Distribution tab; added to the FLA"),
+    _col("fla", "Panel FLA", hint="blank = sum of the motor FLAs + other loads + Distribution max amps; shown at the main disconnect"),
 ]
 
 MAIN_DEVICE_COLUMNS = [
@@ -132,6 +134,38 @@ MAIN_DEVICE_COLUMNS = [
     _col("model", "Model", width=100),
 ]
 
+DIST_COLUMNS = [
+    _col("tag", "Tag", width=70, hint="blank = auto from the column (CB600, FU601 ...)"),
+    _col("description", "Description", width=180),
+    _col("feeds", "Feeds motors", width=150,
+         hint="motor tags this branch feeds, e.g. M101 M102 M103; they get their own motor "
+              "sheet(s), fed from this branch. Blank for a load that isn't a motor"),
+    _col("max_amps", "Max amps", width=60,
+         hint="the load's maximum current. With motors listed it's added to them "
+              "(heaters, lights, control power on the same branch); blank = motors only"),
+    _col("continuous", "Continuous", "select", ["YES", "NO"], "YES", width=70,
+         hint="the max amps run 3 hours or more (most panel loads): sized at 125%"),
+    _col("protection", "Protection", "select", DL.PROTECTIONS, "CB", width=70,
+         hint="CB = breaker, FU = fuses"),
+    _col("rating", "Rating", width=60, hint="blank = calculated (shown in Calculated)"),
+    _col("wire_size", "Wire size", width=75, hint="blank = calculated, e.g. #8 AWG"),
+    _col("to", "Goes to", width=110,
+         hint="where it goes, e.g. XFMR T1 or MCC-2; blank = its motor sheet"),
+    _col("location", "Load at", "select", DL.LOCATIONS, "PANEL", width=80,
+         hint="FIELD puts a terminal on the power strip where it leaves the panel"),
+    _col("terminal_strip", "Strip", width=55, hint="override the power strip for this branch"),
+    _col("wire_type", "Wire type", "select", [], "", width=110,
+         hint="one of your own wire types (Project tab); blank = 3-phase power"),
+]
+
+DIST_FIELDS = [
+    _col("conductor_temp", "Conductor column (C)", "select", Z.TEMPS, "75",
+         hint="Table 310.16 column used to size wire: 75 C for most industrial terminals, "
+              "60 C for equipment rated 60 C"),
+    _col("fuse_type", "Fuse type", "select", Z.FUSE_TYPES, "TIME-DELAY",
+         hint="sets the motor branch fuse maximum (430.52): time-delay 175%, non-time-delay 300%"),
+]
+
 SECTION_FIELDS = [
     _col("title_page", "Title page (sheet 1)", "select", ["yes", "no"], "yes",
          hint="project data and general notes"),
@@ -140,6 +174,8 @@ SECTION_FIELDS = [
     _col("main_sheet", "Main power sheet", "select", ["yes", "no"], "yes",
          hint="source, main disconnect and unbranched devices"),
     _col("main_power", "Main power sheet number", "int", default="4"),
+    _col("distribution", "Distribution sheets start at", "int", default="6",
+         hint="only drawn when the Distribution tab has branches"),
     _col("motors", "Motor sheets start at", "int", default="10"),
     _col("plc_io", "PLC / IO sheets start at", "int", default="70",
          hint="line references are sheet x 100, so sheet 70 has lines 7000 to 7015"),
@@ -160,6 +196,8 @@ SCHEMA = {
     "sections": SECTION_FIELDS,
     "main_power": MAIN_FIELDS,
     "main_devices": MAIN_DEVICE_COLUMNS,
+    "distribution": DIST_COLUMNS,
+    "dist_settings": DIST_FIELDS,
     "devices": {"DI": sorted(INPUT_DEVICES), "DO": sorted(OUTPUT_DEVICES)},
     "title_block_sources": TB.SOURCES,
     "wires": {"modes": WT.MODES, "colors": list(WT.COLORS), "gauges": WT.GAUGES,
@@ -174,6 +212,8 @@ def empty_project() -> dict:
         "sections": {f["name"]: f["default"] for f in SECTION_FIELDS},
         "main_power": {f["name"]: f["default"] for f in MAIN_FIELDS},
         "main_devices": [],
+        "dist_settings": {f["name"]: f["default"] for f in DIST_FIELDS},
+        "distribution": [],
         "wires": WT.defaults(),
         "wire_types": [],
         "title_block": {},
@@ -201,6 +241,8 @@ def normalize(data: dict) -> dict:
          if c["name"] != "description" else str(d.get("description", "")).strip()
          for c in MAIN_DEVICE_COLUMNS}
         for d in data.get("main_devices", []) if any(str(v).strip() for v in d.values())]
+    out["dist_settings"].update({k: str(v).strip().upper() for k, v in
+                                 (data.get("dist_settings") or {}).items() if str(v).strip()})
     out["wires"].update({k: str(v).strip().upper() if k != "mode" else str(v)
                          for k, v in data.get("wires", {}).items() if str(v).strip()})
     out["wire_types"] = [{"name": str(t.get("name", "")).strip().upper(),
@@ -216,9 +258,16 @@ def normalize(data: dict) -> dict:
         }
     out["modules"] = [{"slot": str(m.get("slot", "")), "catalog": str(m.get("catalog", ""))}
                       for m in data.get("modules", [])]
-    for table, cols in (("motors", MOTOR_COLUMNS), ("io", IO_COLUMNS)):
+    for table, cols in (("motors", MOTOR_COLUMNS), ("io", IO_COLUMNS),
+                        ("distribution", DIST_COLUMNS)):
         out[table] = [{c["name"]: str(row.get(c["name"], "") or "").strip() for c in cols}
                       for row in data.get(table, [])]
+    for r in out["distribution"]:
+        for k in ("tag", "feeds", "continuous", "protection", "location", "rating", "wire_size"):
+            r[k] = r[k].upper()
+        r["continuous"] = r["continuous"] or "YES"
+        r["protection"] = r["protection"] or "CB"
+        r["location"] = r["location"] or "PANEL"
     for r in out["motors"]:
         # Blanks that have a fixed meaning are written out, so the table shows
         # exactly what gets drawn. (A blank starter means VFD if there's a
@@ -242,7 +291,7 @@ def save_file(data: dict, path: Path) -> None:
 
 def rows_from_csv_text(text: str) -> tuple[str, list[dict]]:
     """Parse CSV (or tab-separated, as pasted from Excel). Returns (table, rows),
-    where table is 'motors' or 'io', worked out from the headers."""
+    where table is 'motors', 'io' or 'distribution', worked out from the headers."""
     text = text.lstrip("\ufeff")
     first = text.splitlines()[0] if text.strip() else ""
     delim = "\t" if first.count("\t") > first.count(",") else ","
@@ -252,9 +301,12 @@ def rows_from_csv_text(text: str) -> tuple[str, list[dict]]:
         table, cols = "motors", MOTOR_COLUMNS
     elif "io_type" in headers:
         table, cols = "io", IO_COLUMNS
+    elif "feeds" in headers or "max_amps" in headers:
+        table, cols = "distribution", DIST_COLUMNS
     else:
         raise ValueError("couldn't tell what this list is: it needs a motor_tag column "
-                         "(motor list) or an io_type column (I/O list)")
+                         "(motor list), an io_type column (I/O list) or a feeds / max_amps "
+                         "column (distribution list)")
     names = {c["name"] for c in cols}
     rows = []
     for raw in reader:
@@ -288,6 +340,8 @@ def settings_from_toml(text: str) -> dict:
     data["sections"].update({k: str(v) for k, v in cfg.get("sections", {}).items()})
     data["main_power"].update({k: str(v) for k, v in cfg.get("main_power", {}).items()})
     data["main_devices"] = [{k: str(v) for k, v in d.items()} for d in cfg.get("main_devices", [])]
+    data["dist_settings"].update({k: str(v) for k, v in cfg.get("dist_settings", {}).items()})
+    data["distribution"] = [{k: str(v) for k, v in d.items()} for d in cfg.get("distribution", [])]
     data["wires"].update({k: str(v) for k, v in cfg.get("wires", {}).items()})
     data["wire_types"] = [{k: str(v) for k, v in t.items()} for t in cfg.get("wire_types", [])]
     data["modules"] = [{"slot": str(k), "catalog": str(v)}
@@ -328,8 +382,8 @@ def validate(data: dict) -> list[Issue]:
         if sec[key] not in ("yes", "no"):
             add(Issue("sections", -1, key, "error", "must be yes or no"))
     starts = {}
-    for key, label in (("main_power", "Main power sheet"), ("motors", "Motor sheets"),
-                       ("plc_io", "PLC / IO sheets")):
+    for key, label in (("main_power", "Main power sheet"), ("distribution", "Distribution sheets"),
+                       ("motors", "Motor sheets"), ("plc_io", "PLC / IO sheets")):
         if not _is_int(sec[key]) or not 3 <= int(sec[key]) <= 999:
             add(Issue("sections", -1, key, "error", f"{label}: a sheet number from 3 to 999"))
         else:
@@ -338,6 +392,22 @@ def validate(data: dict) -> list[Issue]:
             and starts["main_power"] >= starts["motors"]:
         add(Issue("sections", -1, "main_power", "error",
                   "the main power sheet must come before the motor sheets"))
+    if data["distribution"] and "distribution" in starts and "motors" in starts:
+        if starts["distribution"] >= starts["motors"]:
+            add(Issue("sections", -1, "distribution", "error",
+                      "distribution sheets must start before the motor sheets"))
+        elif sec["main_sheet"] == "yes" and "main_power" in starts \
+                and starts["main_power"] >= starts["distribution"]:
+            add(Issue("sections", -1, "main_power", "error",
+                      "the main power sheet must come before the distribution sheets"))
+        else:
+            per = 4
+            need = (len(data["distribution"]) + per - 1) // per
+            if starts["distribution"] + need > starts["motors"]:
+                add(Issue("sections", -1, "distribution", "error",
+                          f"{len(data['distribution'])} branches take {need} sheets "
+                          f"({starts['distribution']} to {starts['distribution'] + need - 1}), "
+                          f"into the motor sheets at {starts['motors']}"))
     if "motors" in starts and "plc_io" in starts and starts["motors"] >= starts["plc_io"]:
         add(Issue("sections", -1, "plc_io", "error",
                   "PLC / IO sheets must start after the motor sheets"))
@@ -415,7 +485,7 @@ def validate(data: dict) -> list[Issue]:
             add(Issue("wire_types", i, "color", "error", "unknown color; use one of " + ", ".join(WT.COLORS)))
         if t["awg"] not in WT.GAUGES:
             add(Issue("wire_types", i, "awg", "error", "unknown gauge; use one of " + ", ".join(WT.GAUGES)))
-    for table in ("motors", "io"):
+    for table in ("motors", "io", "distribution"):
         for i, r in enumerate(data[table]):
             if r["wire_type"] and r["wire_type"].upper() not in names:
                 add(Issue(table, i, "wire_type", "error",
@@ -463,6 +533,52 @@ def validate(data: dict) -> list[Issue]:
             add(Issue("motors", i, "wire_size", "warning",
                       "gauge not recognised; the branch uses the 3-phase power gauge"))
 
+    # Distribution
+    ds = data["dist_settings"]
+    if ds["conductor_temp"] not in Z.TEMPS:
+        add(Issue("dist_settings", -1, "conductor_temp", "error", "must be 75 or 60"))
+    if ds["fuse_type"] not in Z.FUSE_TYPES:
+        add(Issue("dist_settings", -1, "fuse_type", "error", "must be " + " or ".join(Z.FUSE_TYPES)))
+    motor_rows = {r["motor_tag"].upper(): r for r in data["motors"] if r["motor_tag"]}
+    fed_by: dict[str, int] = {}
+    dtags: dict[str, int] = {}
+    for i, r in enumerate(data["distribution"]):
+        if r["tag"]:
+            if r["tag"] in dtags:
+                add(Issue("distribution", i, "tag", "error", f"also on row {dtags[r['tag']] + 1}"))
+            dtags.setdefault(r["tag"], i)
+        if r["protection"] not in DL.PROTECTIONS:
+            add(Issue("distribution", i, "protection", "error", "must be CB or FU"))
+        if r["continuous"] not in ("YES", "NO"):
+            add(Issue("distribution", i, "continuous", "error", "must be YES or NO"))
+        if r["location"] not in DL.LOCATIONS:
+            add(Issue("distribution", i, "location", "error", "must be PANEL or FIELD"))
+        for t in Z.feeds_list(r["feeds"]):
+            if t not in motor_rows:
+                add(Issue("distribution", i, "feeds", "error", f"no motor {t} on the Motors tab"))
+            elif t in fed_by:
+                add(Issue("distribution", i, "feeds", "error",
+                          f"{t} is already fed from row {fed_by[t] + 1}"))
+            else:
+                fed_by[t] = i
+        if r["max_amps"] and Z.number(r["max_amps"]) is None:
+            add(Issue("distribution", i, "max_amps", "error", "must be a number of amps"))
+        if r["rating"] and not Z.number(r["rating"]):
+            add(Issue("distribution", i, "rating", "error", "must be a number of amps, e.g. 30A"))
+        if not Z.feeds_list(r["feeds"]) and not Z.number(r["max_amps"]):
+            add(Issue("distribution", i, "max_amps", "warning",
+                      "no motors and no max amps: nothing to size it from"))
+        s_ = Z.size_branch(r, motor_rows, ds["conductor_temp"], ds["fuse_type"])
+        for f, msg in Z.check(r, s_, ds["conductor_temp"]):
+            add(Issue("distribution", i, f, "warning", msg))
+        for note in s_.notes:
+            add(Issue("distribution", i, "rating", "warning", note))
+        if not r["description"]:
+            add(Issue("distribution", i, "description", "warning", "description is blank"))
+    if data["distribution"] and data["main_power"]["phases"] == "1" and fed_by:
+        add(Issue("distribution", -1, "feeds", "warning",
+                  "single-phase supply: motor sheets still draw a 3-phase bus"))
+
     # I/O
     points: dict[tuple, int] = {}
     for i, r in enumerate(data["io"]):
@@ -498,6 +614,22 @@ def validate(data: dict) -> list[Issue]:
     return issues
 
 
+def sizing_table(data: dict) -> list[dict]:
+    """Calculated values for each distribution row, for the app's Calculated column."""
+    data = normalize(data)
+    ds = data["dist_settings"]
+    motors = {r["motor_tag"].upper(): r for r in data["motors"] if r["motor_tag"]}
+    out = []
+    for r in data["distribution"]:
+        s = Z.size_branch(r, motors, ds["conductor_temp"], ds["fuse_type"])
+        out.append({"load": Z.amps_text(s.load) if s.load else "",
+                    "design": Z.amps_text(s.design) if s.design else "",
+                    "rating": f"{s.rating}A" if s.rating else "",
+                    "max_rating": Z.amps_text(s.max_rating) if s.max_rating else "",
+                    "wire": Z.wire_text(s.wire), "rule": s.rule, "motors": s.motors})
+    return out
+
+
 def has_errors(issues: list[Issue]) -> bool:
     return any(i.level == "error" for i in issues)
 
@@ -512,6 +644,25 @@ def _disc_tag(value: str) -> str:
     if v.upper() in ("Y", "YES", "X", "1", "TRUE"):
         return "AUTO"
     return v
+
+
+def to_dist(data: dict) -> list[DistBranch]:
+    """Distribution rows -> DistBranch, with sizes worked out (data normalized)."""
+    ds = data["dist_settings"]
+    motors = {r["motor_tag"].upper(): r for r in data["motors"] if r["motor_tag"]}
+    out = []
+    for r in data["distribution"]:
+        s = Z.size_branch(r, motors, ds["conductor_temp"], ds["fuse_type"])
+        rating, wire = Z.used(r, s)
+        out.append(DistBranch(
+            tag=r["tag"], description=r["description"], feeds=s.motors,
+            max_amps=r["max_amps"], continuous=r["continuous"] != "NO",
+            protection=r["protection"] or "CB", rating=rating, wire_size=wire,
+            to=r["to"], location=r["location"] or "PANEL", strip=r["terminal_strip"],
+            wire_type=r["wire_type"].upper(), load=round(s.load, 2), design=round(s.design, 2),
+            calc_rating=f"{s.rating}A" if s.rating else "", calc_wire=Z.wire_text(s.wire),
+            max_rating=Z.amps_text(s.max_rating) if s.max_rating else "", rule=s.rule))
+    return out
 
 
 def to_models(data: dict) -> tuple[Project, dict[int, str], list[IOPoint], list[Motor]]:
@@ -529,6 +680,7 @@ def to_models(data: dict) -> tuple[Project, dict[int, str], list[IOPoint], list[
         sections=dict(data["sections"]),
         main_power=dict(data["main_power"]),
         main_devices=[dict(d) for d in data["main_devices"]],
+        distribution=dict(data["dist_settings"]),
         strip_inputs=t["inputs"], strip_outputs=t["outputs"], strip_power=t["power"],
         terminal_numbering=t["numbering"] or "sequential",
         wires=dict(data["wires"]),
@@ -591,7 +743,7 @@ def _build(data: dict, out_dir: Path, dwg: bool, pdf: str | None) -> BuildResult
     from .dxf_out import write_sheet
     from .hotspots import sheet_hotspots
     from .power_layout import vbus_transform
-    from .reports import (write_io_report, write_motor_schedule, write_project_json,
+    from .reports import (write_dist_schedule, write_io_report, write_motor_schedule, write_project_json,
                           write_terminal_report, write_wire_list, write_xref_report)
     from .terminals import number_terminals
     from .xref import build_xrefs
@@ -600,9 +752,10 @@ def _build(data: dict, out_dir: Path, dwg: bool, pdf: str | None) -> BuildResult
     if has_errors(issues):
         raise ValueError("\n".join(i.text() for i in issues if i.level == "error"))
     project, modules, points, motors = to_models(data)
-    if not points and not motors:
-        raise ValueError("nothing to draw: add motors or I/O points")
-    build_project(project, points, modules, motors)
+    dist = to_dist(normalize(data))
+    if not points and not motors and not dist:
+        raise ValueError("nothing to draw: add motors, distribution branches or I/O points")
+    build_project(project, points, modules, motors, dist)
     xrefs, warnings = build_xrefs(project)
     result = BuildResult(project)
     result.messages += [i.text() for i in issues] + [f"WARNING {w}" for w in warnings]
@@ -620,7 +773,8 @@ def _build(data: dict, out_dir: Path, dwg: bool, pdf: str | None) -> BuildResult
     stale_pdf = pdf_path(project, out_dir)
     if stale_pdf.exists():            # an old PDF would no longer match the sheets
         stale_pdf.unlink()
-    row_of = {id(m): i for i, m in enumerate(motors)} | {id(p): i for i, p in enumerate(points)}
+    row_of = {id(m): i for i, m in enumerate(motors)} | {id(p): i for i, p in enumerate(points)} \
+        | {id(d): i for i, d in enumerate(dist)}
     for sheet in project.sheets:
         path = write_sheet(project, sheet, out_dir)
         result.sheets.append((sheet.number, sheet.title, path))
@@ -632,7 +786,7 @@ def _build(data: dict, out_dir: Path, dwg: bool, pdf: str | None) -> BuildResult
         if dwg:
             result.messages.append(_to_dwg(path))
     for path in (write_wire_list(project, out_dir), write_io_report(project, out_dir),
-                 write_motor_schedule(project, out_dir), write_xref_report(xrefs, out_dir),
+                 write_motor_schedule(project, out_dir), write_dist_schedule(project, out_dir), write_xref_report(xrefs, out_dir),
                  write_terminal_report(project, out_dir), write_project_json(project, out_dir)):
         if path:
             result.reports.append(path)
