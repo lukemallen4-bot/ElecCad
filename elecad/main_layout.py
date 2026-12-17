@@ -89,7 +89,7 @@ def supply_text(s: dict) -> str:
 
 def conductors(s: dict) -> tuple[str, ...]:
     """Names of the incoming conductors (ground is drawn separately)."""
-    if s["phases"] == "3":
+    if s["phases"] == "3" and s["volts"] not in ("120", "277"):
         return ("L1", "L2", "L3")
     return ("L1", "N") if s["volts"] in ("120", "277") else ("L1", "L2")
 

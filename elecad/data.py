@@ -342,6 +342,9 @@ def validate(data: dict) -> list[Issue]:
     for key, opts in (("volts", ML.VOLTS), ("phases", ML.PHASES), ("hz", ML.HERTZ)):
         if mp[key] not in opts:
             add(Issue("main_power", -1, key, "error", "must be " + ", ".join(opts)))
+    if mp["volts"] in ("120", "277") and mp["phases"] == "3":
+        add(Issue("main_power", -1, "phases", "error",
+                  f"{mp['volts']} V is single phase (L1 + N); pick 1 phase or another voltage"))
     if mp["phases"] == "1" and data["motors"]:
         add(Issue("main_power", -1, "phases", "warning",
                   "single-phase supply: the motor sheets still draw a 3-phase bus"))

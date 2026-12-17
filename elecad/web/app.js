@@ -466,6 +466,20 @@ function renderProject() {
   S.data.main_power = S.data.main_power || {};
   S.data.main_devices = S.data.main_devices || [];
   renderForm($("#mainPowerForm"), S.schema.main_power, S.data.main_power, "main_power");
+  // Picking a voltage sets the phases that go with it, so they can't disagree:
+  // 120 / 277 V are single phase only; 208 / 480 / 600 V are usually 3 phase; 240 V usually 1.
+  const volts = $('#mainPowerForm select[data-name="volts"]');
+  const phases = $('#mainPowerForm select[data-name="phases"]');
+  const syncPhases = (pick) => {
+    const v = S.data.main_power.volts;
+    const only1 = v === "120" || v === "277";
+    for (const o of phases.options) o.disabled = only1 && o.value === "3";
+    if (pick) S.data.main_power.phases = only1 || v === "240" ? "1" : "3";
+    if (only1) S.data.main_power.phases = "1";
+    phases.value = S.data.main_power.phases;
+  };
+  volts.addEventListener("change", () => { syncPhases(true); changed(); });
+  syncPhases(false);
   renderMainDevices();
   renderModules();
   renderWires();
