@@ -53,6 +53,7 @@ else still works, and the app tells you what to install.
 ![Motor table with checks](docs/app_motors.png)
 ![Generated sheets](docs/app_sheets.png)
 
+- **Tabs:** Project, Main power, Motors, I/O, Terminals, Sheets.
 - **Project tab:** title block, PLC platform, wire number formats, terminal
   strips, PLC modules (slot and catalog number).
 - **Motors and I/O tabs:**
@@ -445,7 +446,7 @@ be mapped (CUSTOMER_LOC and PANEL are matched automatically).
 ![Main power sheet](docs/app_main_power.png)
 
 Sheet 4 shows where the power comes in and everything before the branches
-(Project tab > **Main power**):
+(**Main power** tab):
 
 - **Power source:** source (utility, MCC, upstream panel), supply, available
   fault current, panel SCCR and incoming conductors, written beside the

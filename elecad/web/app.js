@@ -330,6 +330,7 @@ function renderWireTypes() {
 }
 
 function renderMainDevices() {
+  if ($("#cntMain")) $("#cntMain").textContent = S.data.main_devices.length;
   const cols = S.schema.main_devices;
   const head = $("#mainDevicesTable thead tr");
   head.innerHTML = cols.map((c) => `<th title="${c.hint || ""}">${c.label}</th>`).join("") + "<th></th>";
@@ -833,7 +834,10 @@ async function importFile(file) {
   } catch (e) { return toast("Couldn't import " + file.name + ": " + e.message, true); }
 
   if (out.settings) {
-    for (const k of ["project", "terminals", "wires"]) Object.assign(S.data[k], out.settings[k]);
+    for (const k of ["project", "terminals", "wires", "sections", "main_power"]) {
+      if (out.settings[k]) Object.assign(S.data[k] ||= {}, out.settings[k]);
+    }
+    if (out.settings.main_devices?.length) S.data.main_devices = out.settings.main_devices;
     if (out.settings.wire_types?.length) S.data.wire_types = out.settings.wire_types;
     if (out.settings.modules.length) S.data.modules = out.settings.modules;
     renderProject();

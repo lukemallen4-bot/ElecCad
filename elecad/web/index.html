@@ -29,8 +29,10 @@
 
 <nav class="tabs">
   <button data-tab="project" class="active">Project</button>
+  <button data-tab="main">Main power <span class="count" id="cntMain">0</span></button>
   <button data-tab="motors">Motors <span class="count" id="cntMotors">0</span></button>
   <button data-tab="io">I/O <span class="count" id="cntIo">0</span></button>
+  <button data-tab="terminals">Terminals</button>
   <button data-tab="sheets">Sheets</button>
   <div class="status" id="status"></div>
 </nav>
@@ -44,9 +46,7 @@
         <div id="projectForm" class="form"></div>
       </div>
       <div class="card">
-        <h2>Terminal strips</h2>
-        <div id="terminalForm" class="form"></div>
-        <h2 class="mt">Sheet sections</h2>
+        <h2>Sheet sections</h2>
         <p class="hint">Where each part of the drawing set starts. Title page and sheet index
           are sheets 1 and 2, built from the project data.</p>
         <div id="sectionsForm" class="form"></div>
@@ -98,13 +98,21 @@
         </table>
         <button id="addWireType" class="small">+ Add wire type</button>
       </div>
-      <div class="card wide">
+    </div>
+  </section>
+
+  <!-- Main power -->
+  <section id="tab-main" class="tab">
+    <div class="cols">
+      <div class="card">
         <h2>Main power</h2>
         <p class="hint">The main power sheet (sheet 4): where the power comes from, the main
           disconnect, and devices tapped straight off the incoming power with no branch of their
           own. Its bus continues to the motor sheets.</p>
         <div id="mainPowerForm" class="form"></div>
-        <h2 class="mt">Unbranched devices</h2>
+      </div>
+      <div class="card wide">
+        <h2>Unbranched devices</h2>
         <p class="hint">Surge protective devices, voltage test points (e.g. GracePort), power meters,
           phase monitors. LOAD side = after the main disconnect; LINE side = before it, so always
           live. Up to 5 on each side.</p>
@@ -138,6 +146,20 @@
     </div>
     <div class="tablewrap"><table class="grid" id="ioTable"></table></div>
     <div class="issues" id="ioIssues"></div>
+  </section>
+
+  <!-- Terminals -->
+  <section id="tab-terminals" class="tab">
+    <div class="cols">
+      <div class="card">
+        <h2>Terminal strips</h2>
+        <div id="terminalForm" class="form"></div>
+        <p class="hint">Field wiring lands on these strips. Inputs and outputs get a terminal
+          where a wire leaves the panel; motor branches get power terminals between panel and
+          field devices. A row's own Strip column overrides these. Numbering: sequential
+          (1, 2, 3 ...) or by wire number. The full list is in terminal_report.csv.</p>
+      </div>
+    </div>
   </section>
 
   <!-- Sheets -->
