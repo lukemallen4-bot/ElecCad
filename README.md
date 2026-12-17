@@ -284,6 +284,9 @@ green ground), so the drawing never colors wires for looks.
 - [x] v0.8: ACADE conventions: H/V family block names, TAG1/TAG2/FAMILY parent-child
   attributes, WD_M, WD_MLRH/V, WD_WNH/V wire numbers, HT0/VT0 terminals, PLCIO points, WDDOT
 - [ ] Verify in ACADE and adjust (MLR attributes, separate OL symbol)
+- [ ] Wire-type layers from data (ACADE wire types, e.g. BLU_18AWG): +24VDC blue,
+  COM white/light blue, 120V control red, ground green; set per rail/rung by voltage and gauge
+- [ ] Data input interface for building schematics
 - [ ] Field device power/common terminals (+24V, 0V) and terminal strip layout sheets
 - [ ] Control sheets (E-stop strings, relay logic) using the same cross-referencing
 - [ ] Web-based viewer/editor reading `project.json`
