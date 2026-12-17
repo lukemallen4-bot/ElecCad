@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from .model import IOPoint, PlacedSymbol, Project, Rung, Sheet, Wire
+from .model import IOPoint, Motor, PlacedSymbol, Project, Rung, Sheet, Wire
+from .power_layout import build_power_sheets
 
 # ---- Sheet geometry (inches, 11x17 / ANSI B landscape) -----------------
 GEO = {
@@ -58,8 +59,9 @@ def make_address(io: IOPoint, platform: str) -> str:
 
 
 def build_project(project: Project, points: list[IOPoint],
-                  modules: dict[int, str]) -> Project:
-    """Group points by (I/O type, slot); one card = one or more sheets."""
+                  modules: dict[int, str], motors: list[Motor] = ()) -> Project:
+    """Power sheets first, then I/O sheets grouped by (I/O type, slot)."""
+    sheet_no = build_power_sheets(project, list(motors), 1)
     groups: dict[tuple[str, int], list[IOPoint]] = defaultdict(list)
     for p in points:
         p.address = make_address(p, project.platform)
@@ -67,7 +69,6 @@ def build_project(project: Project, points: list[IOPoint],
 
     # Inputs first, then outputs; each in slot order.
     order = sorted(groups, key=lambda k: (k[0] != "DI", k[1]))
-    sheet_no = 1
     per = GEO["rungs_per_sheet"]
     for key in order:
         io_type, slot = key
@@ -78,6 +79,7 @@ def build_project(project: Project, points: list[IOPoint],
             sheet = Sheet(
                 number=sheet_no,
                 title=f"PLC {kind} - SLOT {slot}",
+                kind="io",
                 io_type=io_type,
                 slot=slot,
                 module_catalog=modules.get(slot, ""),

@@ -6,7 +6,8 @@ same way. Each block carries attributes named like AutoCAD Electrical's
 (TAG1, DESC1, DESC2), so they're easy to edit with ATTEDIT or the
 Enhanced Attribute Editor.
 
-To add a symbol: write a draw function and add it to SYMBOLS.
+To add a symbol: write a draw function and add it to SYMBOLS (ladder devices)
+or POWER_SYMBOLS (3-phase devices, which define their own attributes).
 """
 from __future__ import annotations
 
@@ -106,6 +107,88 @@ SYMBOLS = {
 }
 
 
+# ---- Power symbols ------------------------------------------------------
+# Drawn vertically. Phases sit at x = -0.25, 0, +0.25 (see power_layout.py).
+# Each draws its own attribute definitions.
+PX = (-0.25, 0.0, 0.25)
+
+
+def _attdef(blk, tag, x, y, h=TXT_H, align=TextEntityAlignment.LEFT):
+    a = blk.add_attdef(tag, (x, y), dxfattribs={"height": h})
+    a.set_placement((x, y), align=align)
+
+
+def draw_cb3(blk):
+    """3-pole circuit breaker, connections at y = +/-0.3."""
+    for x in PX:
+        blk.add_line((x, 0.3), (x, 0.12))
+        blk.add_arc((x - 0.02, 0), 0.12, -80, 80)        # breaker curve
+        blk.add_line((x, -0.12), (x, -0.3))
+    # Mechanical tie between poles, drawn as dashes so it looks right in any viewer.
+    x = -0.24
+    while x < 0.36:
+        blk.add_line((x, 0.0), (min(x + 0.035, 0.36), 0.0))
+        x += 0.06
+    _attdef(blk, "TAG1", -0.4, 0.05, align=TextEntityAlignment.BOTTOM_RIGHT)
+    _attdef(blk, "RATING", -0.4, -0.05, align=TextEntityAlignment.TOP_RIGHT)
+
+
+def draw_fu3(blk):
+    """3 fuses, connections at y = +/-0.3."""
+    for x in PX:
+        blk.add_line((x, 0.3), (x, -0.3))
+        blk.add_lwpolyline([(x - 0.04, -0.13), (x + 0.04, -0.13), (x + 0.04, 0.13),
+                            (x - 0.04, 0.13)], close=True)
+    _attdef(blk, "TAG1", -0.4, 0.05, align=TextEntityAlignment.BOTTOM_RIGHT)
+    _attdef(blk, "RATING", -0.4, -0.05, align=TextEntityAlignment.TOP_RIGHT)
+
+
+def draw_vfd(blk):
+    """Drive box: L1-L3 in at y=+0.75, T1-T3 out at y=-0.75."""
+    blk.add_lwpolyline([(-0.5, -0.6), (0.5, -0.6), (0.5, 0.6), (-0.5, 0.6)], close=True)
+    for x, li, ti in zip(PX, ("L1", "L2", "L3"), ("T1", "T2", "T3")):
+        blk.add_line((x, 0.75), (x, 0.6))
+        blk.add_line((x, -0.6), (x, -0.75))
+        blk.add_text(li, height=0.055).set_placement(
+            (x, 0.53), align=TextEntityAlignment.TOP_CENTER)
+        blk.add_text(ti, height=0.055).set_placement(
+            (x, -0.53), align=TextEntityAlignment.BOTTOM_CENTER)
+    _attdef(blk, "TAG1", 0, 0.12, h=0.1, align=TextEntityAlignment.MIDDLE_CENTER)
+    _attdef(blk, "MODEL", 0, -0.04, h=0.06, align=TextEntityAlignment.MIDDLE_CENTER)
+    _attdef(blk, "HP", 0, -0.17, h=0.06, align=TextEntityAlignment.MIDDLE_CENTER)
+
+
+def draw_motor3(blk):
+    """3-phase motor with ground, leads connect at y = +0.55."""
+    blk.add_circle((0, 0), 0.3)
+    blk.add_text("M", height=0.14).set_placement(
+        (0, 0.03), align=TextEntityAlignment.MIDDLE_CENTER)
+    blk.add_text("3~", height=0.07).set_placement(
+        (0, -0.13), align=TextEntityAlignment.MIDDLE_CENTER)
+    for x, (ex, ey) in zip(PX, ((-0.2, 0.224), (0, 0.3), (0.2, 0.224))):
+        blk.add_line((x, 0.55), (x, 0.4))
+        blk.add_line((x, 0.4), (ex, ey))
+    # Ground: lead out the right side to a ground symbol.
+    blk.add_line((0.3, 0), (0.5, 0))
+    blk.add_line((0.5, 0), (0.5, -0.12))
+    for w, y in ((0.1, -0.12), (0.065, -0.16), (0.03, -0.2)):
+        blk.add_line((0.5 - w, y), (0.5 + w, y))
+    _attdef(blk, "TAG1", -0.4, 0.12, h=0.09, align=TextEntityAlignment.MIDDLE_RIGHT)
+    _attdef(blk, "HP", -0.4, -0.01, align=TextEntityAlignment.MIDDLE_RIGHT)
+    _attdef(blk, "FLA", -0.4, -0.12, align=TextEntityAlignment.MIDDLE_RIGHT)
+    _attdef(blk, "VOLTS", -0.4, -0.23, align=TextEntityAlignment.MIDDLE_RIGHT)
+    _attdef(blk, "DESC1", 0, -0.42, align=TextEntityAlignment.MIDDLE_CENTER)
+    _attdef(blk, "DESC2", 0, -0.54, align=TextEntityAlignment.MIDDLE_CENTER)
+
+
+POWER_SYMBOLS = {
+    "CB3": draw_cb3,
+    "FU3": draw_fu3,
+    "VFD": draw_vfd,
+    "MOTOR3": draw_motor3,
+}
+
+
 def block_name(key: str) -> str:
     return f"EC_{key}"
 
@@ -119,3 +202,5 @@ def define_symbols(doc) -> None:
             (0, 0.27), align=TextEntityAlignment.MIDDLE_CENTER)
         blk.add_attdef("DESC1", (0.32, 0.15), dxfattribs={"height": TXT_H})
         blk.add_attdef("DESC2", (0.32, 0.04), dxfattribs={"height": TXT_H})
+    for key, draw in POWER_SYMBOLS.items():
+        draw(doc.blocks.new(block_name(key)))

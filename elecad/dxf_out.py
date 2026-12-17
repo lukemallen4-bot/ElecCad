@@ -14,6 +14,7 @@ import ezdxf
 from ezdxf.enums import TextEntityAlignment
 
 from .layout import GEO, last_rung_y, supply_y
+from .power_layout import PGEO, phase_xs
 from .model import Project, Sheet
 from .symbols import block_name, define_symbols
 
@@ -165,13 +166,68 @@ def _draw_rungs(msp, sheet: Sheet) -> None:
             ref.add_auto_attribs({"TAG1": s.tag, "DESC1": lines[0], "DESC2": lines[1]})
 
 
+# ---- Power sheets -------------------------------------------------------
+
+def _dot(msp, x, y, r=0.035, layer="WIRES"):
+    """Filled junction dot."""
+    hatch = msp.add_hatch(dxfattribs={"layer": layer})
+    hatch.paths.add_edge_path().add_arc((x, y), r, 0, 360)
+
+
+def _draw_bus(msp, project: Project, sheet: Sheet) -> None:
+    x0, x1 = PGEO["bus_left_x"], PGEO["bus_right_x"]
+    for y, name in zip(PGEO["bus_y"], ("L1", "L2", "L3")):
+        msp.add_line((x0, y), (x1, y), dxfattribs={"layer": "RAILS"})
+        _text(msp, name, x0 - 0.08, y, layer="RAILS", align=TextEntityAlignment.MIDDLE_RIGHT)
+    top = PGEO["bus_y"][0] + 0.12
+    _text(msp, f"{project.supply}  {sheet.bus_from}", x0, top, h=0.08, layer="RAILS")
+    if sheet.bus_to:
+        _text(msp, sheet.bus_to, x1, PGEO["bus_y"][-1] - 0.12, h=0.08, layer="RAILS",
+              align=TextEntityAlignment.TOP_RIGHT)
+
+
+def _draw_branches(msp, sheet: Sheet) -> None:
+    for b in sheet.branches:
+        _text(msp, str(b.col_ref), b.x, PGEO["col_ref_y"], layer="LINENO",
+              align=TextEntityAlignment.BOTTOM_CENTER)
+        for x, y in zip(phase_xs(b.x), PGEO["bus_y"]):
+            _dot(msp, x, y)
+        wire_size_done = False
+        for w in b.wires:
+            msp.add_line(w.start, w.end, dxfattribs={"layer": "WIRES"})
+            if not w.number:
+                continue
+            # Vertical wire: number reads up the wire, just left of it.
+            mid_y = (w.start[1] + w.end[1]) / 2
+            t = msp.add_text(w.number, height=TXT_H, rotation=90,
+                             dxfattribs={"layer": "WIRENO"})
+            t.set_placement((w.start[0] - 0.045, mid_y),
+                            align=TextEntityAlignment.BOTTOM_CENTER)
+            if not wire_size_done and b.motor.wire_size:
+                _text(msp, b.motor.wire_size, b.x + 0.38, mid_y, h=0.06,
+                      layer="TEXT", align=TextEntityAlignment.MIDDLE_LEFT)
+                wire_size_done = True
+        for s in b.symbols:
+            ref = msp.add_blockref(block_name(s.symbol), (s.x, s.y),
+                                   dxfattribs={"layer": "SYMS"})
+            values = {"TAG1": s.tag, **s.attrs}
+            if s.description:
+                lines = textwrap.wrap(s.description, 22)[:2] + ["", ""]
+                values.update(DESC1=lines[0], DESC2=lines[1])
+            ref.add_auto_attribs(values)
+
+
 def write_sheet(project: Project, sheet: Sheet, out_dir: Path) -> Path:
     doc = _new_doc()
     msp = doc.modelspace()
     _draw_title(msp, project, sheet, len(project.sheets))
-    _draw_rails(msp, sheet)
-    _draw_module(msp, sheet)
-    _draw_rungs(msp, sheet)
+    if sheet.kind == "power":
+        _draw_bus(msp, project, sheet)
+        _draw_branches(msp, sheet)
+    else:
+        _draw_rails(msp, sheet)
+        _draw_module(msp, sheet)
+        _draw_rungs(msp, sheet)
     path = out_dir / f"{project.drawing_prefix}-{sheet.number:03d}.dxf"
     doc.saveas(path)
     return path

@@ -1,6 +1,7 @@
 """Command line entry point.
 
-    python -m elecad examples/io_list.csv --project examples/project.toml --out output
+    python -m elecad examples/io_list.csv --motors examples/motor_list.csv \
+        --project examples/project.toml --out output
     (add --dwg to convert to DWG if the free ODA File Converter is installed)
 """
 from __future__ import annotations
@@ -14,8 +15,9 @@ from pathlib import Path
 
 from .dxf_out import write_sheet
 from .layout import INPUT_DEVICES, OUTPUT_DEVICES, build_project
-from .model import IOPoint, Project
-from .reports import write_io_report, write_project_json, write_wire_list
+from .model import IOPoint, Motor, Project
+from .reports import (write_io_report, write_motor_schedule, write_project_json,
+                      write_wire_list)
 
 
 def load_io_list(path: Path) -> list[IOPoint]:
@@ -51,6 +53,32 @@ def load_io_list(path: Path) -> list[IOPoint]:
     return points
 
 
+def load_motor_list(path: Path) -> list[Motor]:
+    motors, errors, seen = [], [], set()
+    with path.open(newline="", encoding="utf-8-sig") as f:
+        for n, row in enumerate(csv.DictReader(f), start=2):
+            row = {k.strip().lower(): (v or "").strip() for k, v in row.items()}
+            prot = row.get("protection", "CB").upper() or "CB"
+            if prot not in ("CB", "FU"):
+                errors.append(f"row {n}: protection must be CB or FU, got '{prot}'")
+                continue
+            tag = row["motor_tag"]
+            if tag in seen:
+                errors.append(f"row {n}: motor tag {tag} is listed twice")
+            seen.add(tag)
+            motors.append(Motor(
+                motor_tag=tag, description=row.get("description", "").upper(),
+                hp=row.get("hp", ""), fla=row.get("fla", ""),
+                volts=row.get("volts", "480"), drive_tag=row["drive_tag"],
+                drive_model=row.get("drive_model", ""), protection=prot,
+                rating=row.get("rating", ""), wire_size=row.get("wire_size", ""),
+                prot_tag=row.get("prot_tag", ""),
+            ))
+    if errors:
+        sys.exit("Motor list problems:\n  " + "\n  ".join(errors))
+    return motors
+
+
 def load_project(path: Path | None) -> tuple[Project, dict[int, str]]:
     cfg = tomllib.loads(path.read_text()) if path else {}
     p = cfg.get("project", {})
@@ -62,6 +90,8 @@ def load_project(path: Path | None) -> tuple[Project, dict[int, str]]:
         date=p.get("date", date.today().isoformat()),
         platform=p.get("platform", "logix"),
         wire_format=p.get("wire_format", "{line}"),
+        power_wire_format=p.get("power_wire_format", "{line}{phase}"),
+        supply=p.get("supply", "480VAC 3PH 60HZ"),
     )
     modules = {int(k): v for k, v in cfg.get("modules", {}).items()}
     return project, modules
@@ -70,16 +100,20 @@ def load_project(path: Path | None) -> tuple[Project, dict[int, str]]:
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="elecad",
                                  description="Generate PLC I/O schematics as DXF.")
-    ap.add_argument("io_list", type=Path, help="I/O list CSV")
+    ap.add_argument("io_list", type=Path, nargs="?", help="I/O list CSV")
+    ap.add_argument("--motors", type=Path, help="motor list CSV (makes power sheets)")
     ap.add_argument("--project", type=Path, help="project.toml with title block info")
     ap.add_argument("--out", type=Path, default=Path("output"))
     ap.add_argument("--dwg", action="store_true",
                     help="also save DWG (needs the free ODA File Converter)")
     args = ap.parse_args(argv)
+    if not args.io_list and not args.motors:
+        ap.error("give an I/O list, a --motors list, or both")
 
     project, modules = load_project(args.project)
-    points = load_io_list(args.io_list)
-    build_project(project, points, modules)
+    points = load_io_list(args.io_list) if args.io_list else []
+    motors = load_motor_list(args.motors) if args.motors else []
+    build_project(project, points, modules, motors)
     args.out.mkdir(parents=True, exist_ok=True)
 
     for sheet in project.sheets:
@@ -88,8 +122,9 @@ def main(argv=None) -> None:
         if args.dwg:
             _to_dwg(path)
     for path in (write_wire_list(project, args.out), write_io_report(project, args.out),
-                 write_project_json(project, args.out)):
-        print(f"report: {path.name}")
+                 write_motor_schedule(project, args.out), write_project_json(project, args.out)):
+        if path:
+            print(f"report: {path.name}")
 
 
 def _to_dwg(dxf_path: Path) -> None:

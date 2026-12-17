@@ -25,6 +25,22 @@ class IOPoint:
 
 
 @dataclass
+class Motor:
+    """One row from the motor list."""
+    motor_tag: str      # e.g. M101
+    description: str    # e.g. "CONVEYOR 1 DRIVE"
+    hp: str             # kept as text so "0.5" or "1/2" both work
+    fla: str            # full load amps
+    volts: str          # e.g. 480
+    drive_tag: str      # e.g. VFD101
+    drive_model: str    # e.g. 25B-D010N104
+    protection: str     # "CB" (breaker) or "FU" (fuses)
+    rating: str         # e.g. 15A
+    wire_size: str      # e.g. #12 AWG
+    prot_tag: str = ""  # breaker/fuse tag; generated if blank
+
+
+@dataclass
 class Wire:
     number: str                     # wire number shown on the drawing ("" = rail)
     start: tuple[float, float]
@@ -40,6 +56,7 @@ class PlacedSymbol:
     y: float
     tag: str
     description: str
+    attrs: dict[str, str] = field(default_factory=dict)   # extra block attributes
 
 
 @dataclass
@@ -52,13 +69,27 @@ class Rung:
 
 
 @dataclass
+class Branch:
+    """One vertical motor branch on a power sheet."""
+    col_ref: int                    # column reference, e.g. 102
+    x: float                        # center x of the branch
+    motor: Motor
+    symbols: list[PlacedSymbol] = field(default_factory=list)
+    wires: list[Wire] = field(default_factory=list)
+
+
+@dataclass
 class Sheet:
     number: int
     title: str
-    io_type: str                    # "DI" or "DO"
-    slot: int
-    module_catalog: str             # e.g. 1756-IB16
+    kind: str = "io"                # "io" (PLC I/O ladder) or "power" (motor branches)
+    io_type: str = ""               # I/O sheets: "DI" or "DO"
+    slot: int = 0                   # I/O sheets: PLC slot
+    module_catalog: str = ""        # I/O sheets: e.g. 1756-IB16
     rungs: list[Rung] = field(default_factory=list)
+    branches: list[Branch] = field(default_factory=list)
+    bus_from: str = ""              # power sheets: where the bus comes from
+    bus_to: str = ""                # power sheets: where the bus continues
 
 
 @dataclass
@@ -70,6 +101,8 @@ class Project:
     date: str
     platform: str = "logix"         # "logix" or "siemens"; controls address format
     wire_format: str = "{line}"     # wire number format; {line} = line reference
+    power_wire_format: str = "{line}{phase}"   # e.g. 102L1, 102T1
+    supply: str = "480VAC 3PH 60HZ"
     sheets: list[Sheet] = field(default_factory=list)
 
     def to_dict(self) -> dict:

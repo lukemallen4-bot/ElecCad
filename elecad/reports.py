@@ -18,11 +18,30 @@ def write_wire_list(project: Project, out_dir: Path) -> Path:
         w = csv.writer(f)
         w.writerow(["SHEET", "LINE", "WIRE NO", "FROM", "TO"])
         for sheet in project.sheets:
-            for rung in sheet.rungs:
-                for wire in rung.wires:
+            groups = [(r.line_ref, r.wires) for r in sheet.rungs]
+            groups += [(b.col_ref, b.wires) for b in sheet.branches]
+            for ref, wires in groups:
+                for wire in wires:
                     if wire.number:
-                        w.writerow([sheet.number, rung.line_ref, wire.number,
+                        w.writerow([sheet.number, ref, wire.number,
                                     wire.from_ref, wire.to_ref])
+    return path
+
+
+def write_motor_schedule(project: Project, out_dir: Path) -> Path | None:
+    rows = [(s, b) for s in project.sheets for b in s.branches]
+    if not rows:
+        return None
+    path = out_dir / "motor_schedule.csv"
+    with path.open("w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["MOTOR", "DESCRIPTION", "HP", "FLA", "VOLTS", "DRIVE", "DRIVE MODEL",
+                    "PROTECTION", "RATING", "WIRE SIZE", "SHEET", "COLUMN"])
+        for sheet, b in rows:
+            m = b.motor
+            w.writerow([m.motor_tag, m.description, m.hp, m.fla, m.volts, m.drive_tag,
+                        m.drive_model, m.prot_tag, m.rating, m.wire_size,
+                        sheet.number, b.col_ref])
     return path
 
 

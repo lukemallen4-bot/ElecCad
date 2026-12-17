@@ -5,6 +5,8 @@ drawing_prefix = "E"
 drawn_by = "LMA"
 platform = "logix"        # "logix" or "siemens" (sets auto-generated addresses)
 wire_format = "{line}"    # e.g. "W{line}" -> W103
+power_wire_format = "{line}{phase}"   # -> 100L1, 100T1
+supply = "480VAC 3PH 60HZ"
 
 [modules]                 # slot number = catalog number shown on the card
 1 = "1756-IB16"
