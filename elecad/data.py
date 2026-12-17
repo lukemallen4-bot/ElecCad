@@ -370,8 +370,11 @@ class BuildResult:
     messages: list[str] = field(default_factory=list)
 
 
-def build(data: dict, out_dir: Path, dwg: bool = False) -> BuildResult:
-    """Generate every sheet and report. Raises ValueError if the data has errors."""
+def build(data: dict, out_dir: Path, dwg: bool = False, pdf: str | None = None) -> BuildResult:
+    """Generate every sheet and report. Raises ValueError if the data has errors.
+
+    pdf: None (no PDF), "bw" (black and white) or "color" - one PDF of all sheets.
+    """
     from .dxf_out import write_sheet
     from .reports import (write_io_report, write_motor_schedule, write_project_json,
                           write_terminal_report, write_wire_list, write_xref_report)
@@ -399,6 +402,9 @@ def build(data: dict, out_dir: Path, dwg: bool = False) -> BuildResult:
     # Clear old sheets for this prefix, so a shorter project leaves no stale ones.
     for old in out_dir.glob(f"{project.drawing_prefix}-[0-9][0-9][0-9].d[xw][fg]"):
         old.unlink()
+    stale_pdf = pdf_path(project, out_dir)
+    if stale_pdf.exists():            # an old PDF would no longer match the sheets
+        stale_pdf.unlink()
     for sheet in project.sheets:
         path = write_sheet(project, sheet, out_dir)
         result.sheets.append((sheet.number, sheet.title, path))
@@ -409,7 +415,18 @@ def build(data: dict, out_dir: Path, dwg: bool = False) -> BuildResult:
                  write_terminal_report(project, out_dir), write_project_json(project, out_dir)):
         if path:
             result.reports.append(path)
+    if pdf:
+        from .pdf_out import write_pdf
+        try:
+            result.reports.append(write_pdf([p for _, _, p in result.sheets],
+                                            pdf_path(project, out_dir), color=(pdf == "color")))
+        except RuntimeError as exc:
+            result.messages.append(f"WARNING PDF not made: {exc}")
     return result
+
+
+def pdf_path(project: Project, out_dir: Path) -> Path:
+    return Path(out_dir) / f"{project.drawing_prefix}_sheets.pdf"
 
 
 def _to_dwg(dxf_path: Path) -> str:

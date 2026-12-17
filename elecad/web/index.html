@@ -82,6 +82,11 @@
   <section id="tab-sheets" class="tab">
     <div class="toolbar">
       <button id="btnGenerate" class="primary">Generate sheets</button>
+      <button id="btnPdf" disabled title="All sheets in one 11x17 PDF, true scale">Download PDF</button>
+      <select id="pdfColor" class="inline" title="PDF colors">
+        <option value="0">Black &amp; white</option>
+        <option value="1">Color</option>
+      </select>
       <button id="btnZip" disabled>Download all (.zip)</button>
       <span class="hint" id="outDir"></span>
     </div>

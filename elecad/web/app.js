@@ -546,6 +546,7 @@ function renderSheets(out, error = null) {
   const list = $("#sheetList"), reports = $("#reportList"), msgs = $("#messages");
   list.innerHTML = reports.innerHTML = msgs.innerHTML = "";
   $("#btnZip").disabled = !out;
+  $("#btnPdf").disabled = !out;
   $("#outDir").textContent = out ? "Saved to " + out.out_dir : "";
   if (!out) {
     list.innerHTML = '<p class="hint">Generate to see the sheets.</p>';
@@ -567,6 +568,37 @@ function renderSheets(out, error = null) {
       .map((f) => `<a href="/api/file/${encodeURIComponent(f)}">${f}</a>`).join("");
   for (const m of out.messages) addMessage(msgs, m);
   showSheet(out.sheets[0]?.number);
+}
+
+async function downloadPdf() {
+  const btn = $("#btnPdf");
+  btn.disabled = true;
+  btn.textContent = "Making PDF…";
+  try {
+    const res = await fetch(`/api/sheets.pdf?color=${$("#pdfColor").value}`);
+    if (!res.ok) {
+      const msg = await res.text();
+      addMessage($("#messages"), "WARNING " + msg);
+      return toast(msg.split("\n")[0], true);
+    }
+    const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "sheets.pdf";
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await res.blob());
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    // list it with the other files (it's also saved in the output folder)
+    if (![...$$("#reportList a")].some((l) => l.textContent === name)) {
+      $("#reportList").insertAdjacentHTML("beforeend",
+        `<a href="/api/file/${encodeURIComponent(name)}">${name}</a>`);
+    }
+    toast("PDF saved: " + name);
+  } catch (e) {
+    toast("Couldn't make the PDF: " + e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Download PDF";
+  }
 }
 
 function addMessage(box, text) {
@@ -631,6 +663,7 @@ async function init() {
   $("#btnDownloadProj").onclick = downloadProject;
   $("#btnGenerate").onclick = generate;
   $("#btnZip").onclick = () => (location.href = "/api/download.zip");
+  $("#btnPdf").onclick = downloadPdf;
   $$(".zoom button").forEach((b) => (b.onclick = () => { S.zoom = b.dataset.zoom; applyZoom(); }));
   window.addEventListener("resize", applyZoom);
   document.addEventListener("keydown", (e) => {

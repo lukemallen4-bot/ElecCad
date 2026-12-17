@@ -1,4 +1,4 @@
-# ElecCAD v0.9
+# ElecCAD v0.10
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -20,9 +20,9 @@ python -m elecad.app examples/sample_project.eccad.json
 ```
 On Windows you can double-click `eleccad.bat`, or drag a project file onto it.
 It opens in your browser and runs only on your computer (127.0.0.1). It needs
-Python, ezdxf and Pillow (`pip install -r requirements.txt`). Without Pillow,
-everything works except the sheet previews; the app says so at startup and in
-the Sheets tab.
+Python, ezdxf, Pillow and PyMuPDF (`pip install -r requirements.txt`). Without
+Pillow there are no sheet previews, and without PyMuPDF no PDFs. Everything
+else still works, and the app tells you what to install.
 
 ![Motor table with checks](docs/app_motors.png)
 ![Generated sheets](docs/app_sheets.png)
@@ -41,7 +41,9 @@ the Sheets tab.
   The checks include duplicate tags, a PLC point used twice, the wrong device
   for DI/DO, an MCP with no starter, a slot with no module, and blank HP/rating.
 - **Sheets tab:** Generate, preview each sheet (fit / 150% / 250%), download
-  any DXF or report, or everything as a zip. The files are also written to
+  any DXF or report, or everything as a zip. **Download PDF** makes one PDF of
+  all sheets: 11x17 pages at true 1:1 scale, in black and white (the default,
+  for printing) or color. The files are also written to
   `<project>_output/` next to the project file.
 - **Files:** Save (Ctrl+S) writes `name.eccad.json`. Open loads one. Import
   list adds rows from a motor or I/O list (.csv, or .xlsx if openpyxl is
@@ -56,7 +58,8 @@ python -m elecad examples/io_list.csv --motors examples/motor_list.csv \
 ```
 
 Either list can be left out, e.g. `python -m elecad --motors motors.csv`.
-A saved project works too: `python -m elecad myjob.eccad.json`. To turn CSV
+A saved project works too: `python -m elecad myjob.eccad.json`. Add `--pdf`
+(or `--pdf-color`) to also write `E_sheets.pdf`, all sheets at 11x17, 1:1. To turn CSV
 lists into a project file, add `--save myjob.eccad.json`.
 Power sheets come first in the set, then I/O sheets.
 
@@ -299,6 +302,7 @@ CSV --> cli.py --> layout.py --> model.py --> dxf_out.py --> .dxf
 - **data.py**: the input side: column definitions (the app builds its tables
   from these), the `.eccad.json` project format, CSV/XLSX import, all input
   checks, and the one `build()` that the command line and the app both call.
+- **pdf_out.py**: the PDF drawing set (ezdxf drawing add-on + PyMuPDF).
 - **app.py** + **web/**: the local browser interface (standard-library HTTP
   server, plain HTML/JS, no extra installs).
 - **reports.py**: reports come from the same model, so they always match the drawings.
@@ -330,6 +334,7 @@ green ground), so the drawing never colors wires for looks.
 - [ ] Wire-type layers from data (ACADE wire types, e.g. BLU_18AWG): +24VDC blue,
   COM white/light blue, 120V control red, ground green; set per rail/rung by voltage and gauge
 - [x] v0.9: Browser interface: editable tables, live checks, Excel paste, import, previews, project files
+- [x] v0.10: PDF drawing set (11x17, 1:1, black & white or color) from the app or `--pdf`
 - [ ] Field device power/common terminals (+24V, 0V) and terminal strip layout sheets
 - [ ] Control sheets (E-stop strings, relay logic) using the same cross-referencing
 - [ ] Web-based viewer/editor reading `project.json`

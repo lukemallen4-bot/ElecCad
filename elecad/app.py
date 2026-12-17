@@ -23,6 +23,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from . import data as D
+from .pdf_out import pdf_problem, write_pdf
 
 WEB = Path(__file__).parent / "web"
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
@@ -120,6 +121,8 @@ def make_handler(state: State):
                 return self._preview(path)
             if path == "/api/download.zip":
                 return self._zip()
+            if path == "/api/sheets.pdf":
+                return self._pdf(urlparse(self.path).query)
             if path.startswith("/api/file/"):
                 return self._file(path.removeprefix("/api/file/"))
             self._send(b"not found", "text/plain", 404)
@@ -151,6 +154,27 @@ def make_handler(state: State):
             if not state.result:
                 return []
             return [p for _, _, p in state.result.sheets] + list(state.result.reports)
+
+        def _pdf(self, query: str):
+            color = "color=1" in query
+            with state.lock:
+                if not state.result:
+                    return self._send(b"Generate the sheets first.", "text/plain", 404)
+                problem = pdf_problem()
+                if problem:
+                    return self._send(problem.encode(), "text/plain; charset=utf-8", 501)
+                r = state.result
+                target = D.pdf_path(r.project, state.out_dir)
+                try:
+                    write_pdf([p for _, _, p in r.sheets], target, color=color)
+                except Exception as exc:
+                    msg = f"Couldn't make the PDF: {exc}"
+                    return self._send(msg.encode(), "text/plain; charset=utf-8", 500)
+                if target not in r.reports:
+                    r.reports.append(target)
+                body = target.read_bytes()
+            self._send(body, "application/pdf",
+                       extra={"Content-Disposition": f'attachment; filename="{target.name}"'})
 
         def _zip(self):
             with state.lock:
@@ -262,9 +286,9 @@ def main(argv=None) -> None:
     server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(state))
     url = f"http://127.0.0.1:{args.port}/"
     print(f"ElecCAD is running at {url}  (Ctrl+C to stop)")
-    problem = preview_problem()
-    if problem:
-        print("\nNOTE: " + problem + "\n")
+    for problem in (preview_problem(), pdf_problem()):
+        if problem:
+            print("\nNOTE: " + problem + "\n")
     if not args.no_browser:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
     try:

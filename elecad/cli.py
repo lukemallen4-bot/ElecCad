@@ -5,7 +5,8 @@
         --project examples/project.toml --out output
     python -m elecad io.csv --motors motors.csv --project p.toml --save myproject.eccad.json
 
-(add --dwg to convert to DWG if the free ODA File Converter is installed;
+(add --pdf or --pdf-color for one PDF of all sheets;
+ add --dwg to convert to DWG if the free ODA File Converter is installed;
  for the browser interface, run: python -m elecad.app)
 """
 from __future__ import annotations
@@ -54,6 +55,9 @@ def main(argv=None) -> None:
     ap.add_argument("--project", type=Path, help="project.toml with title block info")
     ap.add_argument("--out", type=Path, default=Path("output"))
     ap.add_argument("--save", type=Path, help="also save everything as one project file")
+    ap.add_argument("--pdf", action="store_true",
+                    help="also make one PDF of all sheets, black and white (needs pymupdf)")
+    ap.add_argument("--pdf-color", action="store_true", help="same, in color")
     ap.add_argument("--dwg", action="store_true",
                     help="also save DWG (needs the free ODA File Converter)")
     args = ap.parse_args(argv)
@@ -68,7 +72,8 @@ def main(argv=None) -> None:
         D.save_file(project, args.save)
         print(f"saved project: {args.save}")
     try:
-        result = D.build(project, args.out, dwg=args.dwg)
+        pdf = "color" if args.pdf_color else ("bw" if args.pdf else None)
+        result = D.build(project, args.out, dwg=args.dwg, pdf=pdf)
     except ValueError as exc:
         sys.exit(f"Can't generate:\n{exc}")
     for msg in result.messages:
