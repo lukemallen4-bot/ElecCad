@@ -22,6 +22,7 @@ def write_wire_list(project: Project, out_dir: Path) -> Path:
         for sheet in project.sheets:
             groups = [(r.line_ref, r.wires, None, r.io) for r in sheet.rungs]
             groups += [(b.col_ref, b.wires, b.motor, b.motor) for b in sheet.branches]
+            groups += [(c.col_ref, c.wires, None, None) for c in sheet.columns]
             for ref, wires, motor, owner in groups:
                 for wire in wires:
                     if wire.number:

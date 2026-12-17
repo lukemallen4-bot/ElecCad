@@ -354,6 +354,47 @@ def _draw_branches(msp, project: Project, sheet: Sheet) -> None:
             _insert_symbol(msp, s, extra)
 
 
+def _draw_main(msp, project: Project, sheet: Sheet) -> None:
+    """Main power sheet: source, main disconnect, bus and unbranched devices."""
+    from .main_layout import MGEO, source_lines
+    g = MGEO
+    layer = _wire_layer(msp, project, "power")
+    main = sheet.columns[0]
+    # Source details beside the incoming connections.
+    y = g["src_y"] + 0.45
+    for i, line in enumerate(source_lines(project)):
+        _text(msp, line, main.x + 0.95, y - i * 0.17, h=0.1 if i == 0 else 0.08,
+              layer="TEXT", align=TextEntityAlignment.MIDDLE_LEFT)
+    # Bus names and where it goes.
+    for y, name in zip(g["bus_y"], ("L1", "L2", "L3")):
+        _text(msp, name, g["bus_right_x"] + 0.08, y, layer="TEXT",
+              align=TextEntityAlignment.MIDDLE_LEFT)
+    if sheet.bus_to:
+        _text(msp, f"{project.supply}  {sheet.bus_to}", g["bus_right_x"], g["bus_y"][-1] - 0.12,
+              h=0.08, layer="TEXT", align=TextEntityAlignment.TOP_RIGHT)
+    for col in sheet.columns:
+        if col is not main:
+            top = (g["line_tap_y"] if col.side == "LINE" else g["bus_y"])
+            _text(msp, str(col.col_ref), col.x, top[0] + 0.15, layer="LINENO",
+                  align=TextEntityAlignment.BOTTOM_CENTER)
+            for x, y in zip(phase_xs(col.x), top):
+                _dot(msp, x, y, layer)
+        for w in col.wires:
+            msp.add_line(w.start, w.end, dxfattribs={"layer": layer})
+            if w.number and w.show_label and w.start[0] == w.end[0]:
+                _wire_number(msp, w.number, w.start[0], (w.start[1] + w.end[1]) / 2, vertical=True)
+        for s in col.symbols:
+            extra = {}
+            if s.description:
+                lines = textwrap.wrap(s.description, 22)[:2] + ["", ""]
+                extra = {"DESC1": lines[0], "DESC2": lines[1]}
+            _insert_symbol(msp, s, extra)
+    # Junction dots where the line-side taps leave the incoming lines.
+    if any(c.side == "LINE" for c in sheet.columns):
+        for x, y in zip(phase_xs(main.x), g["line_tap_y"]):
+            _dot(msp, x, y, layer)
+
+
 def _set_wire_layers(msp, extra=()) -> None:
     """Tell ACE (WD_M's WIRELAYS) which layers are wire layers: those used on
     this sheet plus the project's own wire types."""
@@ -380,10 +421,12 @@ def write_sheet(project: Project, sheet: Sheet, out_dir: Path) -> Path:
         blk = doc.blocks.new(name)
         (cover.draw_title_page if sheet.kind == "title" else cover.draw_index)(blk, project, sheet)
         msp.add_blockref(name, (0, 0), dxfattribs={"layer": "TITLE"})
-    else:
+    elif sheet.kind != "main":
         _draw_ladder_ref(msp, sheet)
     if sheet.kind in ("title", "index"):
         pass
+    elif sheet.kind == "main":
+        _draw_main(msp, project, sheet)
     elif sheet.kind == "power":
         _draw_bus(msp, project, sheet)
         _draw_branches(msp, project, sheet)

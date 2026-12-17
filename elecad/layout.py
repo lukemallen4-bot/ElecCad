@@ -69,12 +69,14 @@ def make_address(io: IOPoint, platform: str) -> str:
 
 # Sheet sections: where each kind of sheet starts. Title page and sheet index
 # are sheets 1 and 2; the rest start at a number you can change.
-SECTIONS = {"title_page": "yes", "sheet_index": "yes", "motors": "10", "plc_io": "70"}
+SECTIONS = {"title_page": "yes", "sheet_index": "yes", "main_sheet": "yes", "main_power": "4",
+            "motors": "10", "plc_io": "70"}
 
 
 def section_starts(project: Project) -> dict[str, int]:
     sec = {**SECTIONS, **{k: v for k, v in project.sections.items() if str(v).strip()}}
     return {"motors": int(sec["motors"]), "plc_io": int(sec["plc_io"]),
+            "main_power": int(sec["main_power"]), "main_sheet": sec["main_sheet"] == "yes",
             "title_page": sec["title_page"] == "yes", "sheet_index": sec["sheet_index"] == "yes"}
 
 
@@ -87,7 +89,15 @@ def build_project(project: Project, points: list[IOPoint],
         project.sheets.append(Sheet(number=1, title="TITLE PAGE", kind="title"))
     if sec["sheet_index"]:
         project.sheets.append(Sheet(number=2, title="SHEET INDEX", kind="index"))
-    sheet_no = build_power_sheets(project, list(motors), sec["motors"])
+    if sec["main_sheet"]:
+        from .main_layout import build_main_sheet
+        if sec["main_power"] >= sec["motors"]:
+            raise ValueError("the main power sheet must come before the motor sheets")
+        project.sheets.append(build_main_sheet(project, sec["main_power"],
+                                               sec["motors"] if motors else None))
+    sheet_no = build_power_sheets(project, list(motors), sec["motors"],
+                                  f"FROM SHEET {sec['main_power']}" if sec["main_sheet"]
+                                  else "FROM MAIN DISCONNECT")
     if motors and sheet_no > sec["plc_io"]:
         raise ValueError(f"the motor sheets ({sec['motors']} to {sheet_no - 1}) run into the "
                          f"PLC/IO section at {sec['plc_io']}; move the PLC/IO start up "

@@ -446,7 +446,48 @@
   "sections": {
     "title_page": "yes",
     "sheet_index": "yes",
+    "main_sheet": "yes",
+    "main_power": "4",
     "motors": "10",
     "plc_io": "70"
-  }
+  },
+  "main_power": {
+    "source": "UTILITY",
+    "fault_current": "65kA",
+    "sccr": "65kA",
+    "incoming": "3 #1/0 AWG + #6 GND",
+    "disconnect": "FUSED DISCONNECT",
+    "disc_tag": "DS1",
+    "disc_rating": "200A",
+    "fuse_rating": "150A CLASS J"
+  },
+  "main_devices": [
+    {
+      "tag": "VTP1",
+      "type": "VTP",
+      "description": "Voltage test points (GracePort)",
+      "side": "LOAD",
+      "protection": "",
+      "rating": "",
+      "model": ""
+    },
+    {
+      "tag": "SPD1",
+      "type": "SPD",
+      "description": "Surge protective device",
+      "side": "LOAD",
+      "protection": "CB",
+      "rating": "30A",
+      "model": ""
+    },
+    {
+      "tag": "PMR1",
+      "type": "PHASE_MON",
+      "description": "Phase loss / reversal monitor",
+      "side": "LOAD",
+      "protection": "FU",
+      "rating": "2A",
+      "model": ""
+    }
+  ]
 }

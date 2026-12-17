@@ -31,6 +31,7 @@ from .layout import INPUT_DEVICES, OUTPUT_DEVICES, build_project
 from .model import IOPoint, Motor, Project
 from . import wiretypes as WT
 from . import titleblock as TB
+from . import main_layout as ML
 
 FILE_SUFFIX = ".eccad.json"
 
@@ -99,11 +100,38 @@ PROJECT_FIELDS = [
     _col("notes", "General notes", "textarea", hint="one note per line; listed on the title page"),
 ]
 
+MAIN_FIELDS = [
+    _col("source", "Power source", default="UTILITY", hint="where the power comes from, e.g. UTILITY, MCC-1, PANEL LP-2"),
+    _col("fault_current", "Available fault current", hint="e.g. 65kA"),
+    _col("sccr", "Panel SCCR", hint="short-circuit current rating, e.g. 65kA"),
+    _col("incoming", "Incoming conductors", hint="e.g. 3 #2 AWG + #6 GND"),
+    _col("disconnect", "Main disconnect", "select", ML.DISCONNECTS, "FUSED DISCONNECT"),
+    _col("disc_tag", "Disconnect tag", default="DS1"),
+    _col("disc_rating", "Disconnect rating", default="100A"),
+    _col("fuse_rating", "Fuse rating", hint="fused disconnect only, e.g. 100A CLASS J"),
+]
+
+MAIN_DEVICE_COLUMNS = [
+    _col("tag", "Tag", width=70, hint="blank = auto (SPD401, VTP402 ...)"),
+    _col("type", "Type", "select", list(ML.DEVICE_TYPES), "SPD", width=95,
+         hint="; ".join(f"{k} = {v[1]}" for k, v in ML.DEVICE_TYPES.items())),
+    _col("description", "Description", width=170),
+    _col("side", "Side", "select", ML.SIDES, "LOAD", width=65,
+         hint="LOAD = after the main disconnect, LINE = before it (always live)"),
+    _col("protection", "Protection", "select", ML.PROTECTIONS, "", width=75,
+         hint="CB or FU in front of the device; blank = tapped straight off"),
+    _col("rating", "Rating", width=60),
+    _col("model", "Model", width=100),
+]
+
 SECTION_FIELDS = [
     _col("title_page", "Title page (sheet 1)", "select", ["yes", "no"], "yes",
          hint="project data and general notes"),
     _col("sheet_index", "Sheet index (sheet 2)", "select", ["yes", "no"], "yes",
          hint="every sheet with its drawing number and title"),
+    _col("main_sheet", "Main power sheet", "select", ["yes", "no"], "yes",
+         hint="source, main disconnect and unbranched devices"),
+    _col("main_power", "Main power sheet number", "int", default="4"),
     _col("motors", "Motor sheets start at", "int", default="10"),
     _col("plc_io", "PLC / IO sheets start at", "int", default="70",
          hint="line references are sheet x 100, so sheet 70 has lines 7000 to 7015"),
@@ -122,6 +150,8 @@ SCHEMA = {
     "project": PROJECT_FIELDS,
     "terminals": TERMINAL_FIELDS,
     "sections": SECTION_FIELDS,
+    "main_power": MAIN_FIELDS,
+    "main_devices": MAIN_DEVICE_COLUMNS,
     "devices": {"DI": sorted(INPUT_DEVICES), "DO": sorted(OUTPUT_DEVICES)},
     "title_block_sources": TB.SOURCES,
     "wires": {"modes": WT.MODES, "colors": list(WT.COLORS), "gauges": WT.GAUGES,
@@ -134,6 +164,8 @@ def empty_project() -> dict:
         "project": {f["name"]: f["default"] for f in PROJECT_FIELDS},
         "terminals": {f["name"]: f["default"] for f in TERMINAL_FIELDS},
         "sections": {f["name"]: f["default"] for f in SECTION_FIELDS},
+        "main_power": {f["name"]: f["default"] for f in MAIN_FIELDS},
+        "main_devices": [],
         "wires": WT.defaults(),
         "wire_types": [],
         "title_block": {},
@@ -150,6 +182,12 @@ def normalize(data: dict) -> dict:
     out["terminals"].update({k: str(v) for k, v in data.get("terminals", {}).items()})
     out["sections"].update({k: str(v).strip() for k, v in data.get("sections", {}).items()
                             if str(v).strip()})
+    out["main_power"].update({k: str(v).strip() for k, v in data.get("main_power", {}).items()})
+    out["main_devices"] = [
+        {c["name"]: str(d.get(c["name"], c["default"]) or "").strip().upper()
+         if c["name"] != "description" else str(d.get("description", "")).strip()
+         for c in MAIN_DEVICE_COLUMNS}
+        for d in data.get("main_devices", []) if any(str(v).strip() for v in d.values())]
     out["wires"].update({k: str(v).strip().upper() if k != "mode" else str(v)
                          for k, v in data.get("wires", {}).items() if str(v).strip()})
     out["wire_types"] = [{"name": str(t.get("name", "")).strip().upper(),
@@ -235,6 +273,8 @@ def settings_from_toml(text: str) -> dict:
     data["project"].update({k: str(v) for k, v in cfg.get("project", {}).items()})
     data["terminals"].update({k: str(v) for k, v in cfg.get("terminals", {}).items()})
     data["sections"].update({k: str(v) for k, v in cfg.get("sections", {}).items()})
+    data["main_power"].update({k: str(v) for k, v in cfg.get("main_power", {}).items()})
+    data["main_devices"] = [{k: str(v) for k, v in d.items()} for d in cfg.get("main_devices", [])]
     data["wires"].update({k: str(v) for k, v in cfg.get("wires", {}).items()})
     data["wire_types"] = [{k: str(v) for k, v in t.items()} for t in cfg.get("wire_types", [])]
     data["modules"] = [{"slot": str(k), "catalog": str(v)}
@@ -271,18 +311,44 @@ def validate(data: dict) -> list[Issue]:
     add = issues.append
 
     sec = data["sections"]
-    for key in ("title_page", "sheet_index"):
+    for key in ("title_page", "sheet_index", "main_sheet"):
         if sec[key] not in ("yes", "no"):
             add(Issue("sections", -1, key, "error", "must be yes or no"))
     starts = {}
-    for key, label in (("motors", "Motor sheets"), ("plc_io", "PLC / IO sheets")):
+    for key, label in (("main_power", "Main power sheet"), ("motors", "Motor sheets"),
+                       ("plc_io", "PLC / IO sheets")):
         if not _is_int(sec[key]) or not 3 <= int(sec[key]) <= 999:
             add(Issue("sections", -1, key, "error", f"{label}: a sheet number from 3 to 999"))
         else:
             starts[key] = int(sec[key])
-    if len(starts) == 2 and starts["motors"] >= starts["plc_io"]:
+    if sec["main_sheet"] == "yes" and "main_power" in starts and "motors" in starts \
+            and starts["main_power"] >= starts["motors"]:
+        add(Issue("sections", -1, "main_power", "error",
+                  "the main power sheet must come before the motor sheets"))
+    if "motors" in starts and "plc_io" in starts and starts["motors"] >= starts["plc_io"]:
         add(Issue("sections", -1, "plc_io", "error",
                   "PLC / IO sheets must start after the motor sheets"))
+    mp = data["main_power"]
+    if mp["disconnect"] and mp["disconnect"] not in ML.DISCONNECTS:
+        add(Issue("main_power", -1, "disconnect", "error", "must be " + ", ".join(ML.DISCONNECTS)))
+    tags = set()
+    per_side = {"LINE": 0, "LOAD": 0}
+    for i, d in enumerate(data["main_devices"]):
+        if d["type"] not in ML.DEVICE_TYPES:
+            add(Issue("main_devices", i, "type", "error", "must be " + ", ".join(ML.DEVICE_TYPES)))
+        if d["side"] not in ML.SIDES:
+            add(Issue("main_devices", i, "side", "error", "must be LOAD or LINE"))
+        else:
+            per_side[d["side"]] += 1
+            if per_side[d["side"]] > ML.MAX_PER_SIDE:
+                add(Issue("main_devices", i, "side", "error",
+                          f"at most {ML.MAX_PER_SIDE} devices on the {d['side']} side"))
+        if d["protection"] not in ML.PROTECTIONS:
+            add(Issue("main_devices", i, "protection", "error", "must be CB, FU or blank"))
+        if d["tag"]:
+            if d["tag"] in tags:
+                add(Issue("main_devices", i, "tag", "error", "tag used twice"))
+            tags.add(d["tag"])
     t = data["terminals"]
     if t["numbering"] not in ("sequential", "wire"):
         add(Issue("terminals", -1, "numbering", "error", "must be sequential or wire"))
@@ -438,6 +504,8 @@ def to_models(data: dict) -> tuple[Project, dict[int, str], list[IOPoint], list[
         power_wire_format=p["power_wire_format"] or "{line}{phase}",
         supply=p["supply"], location=p["location"], panel=p["panel"], notes=p["notes"],
         sections=dict(data["sections"]),
+        main_power=dict(data["main_power"]),
+        main_devices=[dict(d) for d in data["main_devices"]],
         strip_inputs=t["inputs"], strip_outputs=t["outputs"], strip_power=t["power"],
         terminal_numbering=t["numbering"] or "sequential",
         wires=dict(data["wires"]),

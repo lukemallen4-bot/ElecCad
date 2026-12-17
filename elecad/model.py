@@ -105,11 +105,24 @@ class Branch:
 
 
 @dataclass
+class Column:
+    """A vertical 3-phase column on the main power sheet: the main disconnect,
+    or one unbranched device (surge suppressor, test points, meter ...)."""
+    col_ref: int
+    x: float
+    symbols: list[PlacedSymbol] = field(default_factory=list)
+    wires: list[Wire] = field(default_factory=list)
+    terminals: list[Terminal] = field(default_factory=list)
+    side: str = "LOAD"              # LINE or LOAD side of the main disconnect
+
+
+@dataclass
 class Sheet:
     number: int
     title: str
     kind: str = "io"                # "io" (PLC I/O ladder), "power" (motor branches),
-                                    # "title" (title page) or "index" (sheet index)
+                                    # "main" (main power), "title" (title page) or
+                                    # "index" (sheet index)
     io_type: str = ""               # I/O sheets: "DI" or "DO"
     slot: int = 0                   # I/O sheets: PLC slot
     module_catalog: str = ""        # I/O sheets: e.g. 1756-IB16
@@ -117,6 +130,7 @@ class Sheet:
     branches: list[Branch] = field(default_factory=list)
     bus_from: str = ""              # power sheets: where the bus comes from
     bus_to: str = ""                # power sheets: where the bus continues
+    columns: list[Column] = field(default_factory=list)   # main power sheet
 
 
 @dataclass
@@ -134,6 +148,8 @@ class Project:
     panel: str = ""                 # e.g. CP-01
     notes: str = ""                 # general notes for the title page, one per line
     sections: dict = field(default_factory=dict)   # sheet sections (layout.SECTIONS)
+    main_power: dict = field(default_factory=dict)  # source and main disconnect (main_layout.py)
+    main_devices: list[dict] = field(default_factory=list)  # unbranched devices on the main sheet
     strip_inputs: str = "TB1"       # default terminal strips ("" = no terminals)
     strip_outputs: str = "TB2"
     strip_power: str = "TBP"

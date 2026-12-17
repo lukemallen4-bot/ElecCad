@@ -56,7 +56,8 @@ def _number(tag: str) -> str:
     return digits or tag
 
 
-def build_power_sheets(project: Project, motors: list[Motor], first_sheet: int) -> int:
+def build_power_sheets(project: Project, motors: list[Motor], first_sheet: int,
+                       fed_from: str = "FROM MAIN DISCONNECT") -> int:
     """Add power sheets to the project. Returns the next free sheet number."""
     per = PGEO["branches_per_sheet"]
     chunks = [motors[i:i + per] for i in range(0, len(motors), per)]
@@ -67,7 +68,7 @@ def build_power_sheets(project: Project, motors: list[Motor], first_sheet: int) 
             title=(f"MOTOR POWER - {chunk[0].motor_tag}" if len(chunk) == 1 else
                    f"MOTOR POWER - {chunk[0].motor_tag} TO {chunk[-1].motor_tag}"),
             kind="power",
-            bus_from=("FROM MAIN DISCONNECT" if n == 0 else f"FROM SHEET {sheet_no - 1}"),
+            bus_from=(fed_from if n == 0 else f"FROM SHEET {sheet_no - 1}"),
             bus_to=(f"TO SHEET {sheet_no + 1}" if n < len(chunks) - 1 else ""),
         )
         for i, motor in enumerate(chunk):

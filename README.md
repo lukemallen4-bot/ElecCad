@@ -1,4 +1,4 @@
-# ElecCAD v0.17
+# ElecCAD v0.18
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -440,6 +440,30 @@ motor sheets run into the PLC/IO start, ElecCAD stops and says so. Both pages
 draw inside your own title block too, and its Location and Panel fields can
 be mapped (CUSTOMER_LOC and PANEL are matched automatically).
 
+## Main power sheet
+
+![Main power sheet](docs/app_main_power.png)
+
+Sheet 4 shows where the power comes in and everything before the branches
+(Project tab > **Main power**):
+
+- **Power source:** source (utility, MCC, upstream panel), supply, available
+  fault current, panel SCCR and incoming conductors, written beside the
+  incoming L1 / L2 / L3 / PE connections.
+- **Main disconnect:** fused disconnect (switch DS1 over fuses FU1), circuit
+  breaker, or non-fused disconnect, with tag and ratings. Its load side becomes
+  the main bus, which continues to the motor sheets ("TO SHEET 10"); the motor
+  sheets say "FROM SHEET 4".
+- **Unbranched devices:** surge protective device (SPD), voltage test points
+  (VTP, e.g. GracePort), power meter (PM), phase monitor relay (PMR) or any
+  other 3-phase device, each in its own column with an optional breaker or
+  fuses. **LOAD** side hangs off the main bus; **LINE** side taps the incoming
+  lines ahead of the disconnect (always live). Up to 5 per side. Columns are
+  numbered from the sheet (401, 402 ...), and so are their wires (402L1).
+
+The title page lists the power source, main disconnect, fault current and
+SCCR. Turn the sheet off or move it under **Sheet sections**.
+
 ## Your own title block
 
 ![Title block upload and field matching](docs/app_title_block.png)
@@ -500,6 +524,9 @@ preview; a drawing-area setting comes with the sheet sections in the plan.
   layout spread to fill it, devices 1:1), PDF and previews fitted to 11x17
 - [x] v0.17: Title page and sheet index from the project data; sheet sections
   (motors at 10, PLC/IO at 70)
+- [x] v0.18: Main power sheet: power source details, main disconnect, and
+  unbranched devices (SPD, voltage test points, meter, phase monitor) on the
+  line or load side
 - [ ] Draw transformers, 120V control and safety circuits using your wire types
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically
 - [ ] Field device power/common terminals (+24V, 0V) and terminal strip layout sheets

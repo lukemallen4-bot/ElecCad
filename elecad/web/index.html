@@ -98,6 +98,22 @@
         </table>
         <button id="addWireType" class="small">+ Add wire type</button>
       </div>
+      <div class="card wide">
+        <h2>Main power</h2>
+        <p class="hint">The main power sheet (sheet 4): where the power comes from, the main
+          disconnect, and devices tapped straight off the incoming power with no branch of their
+          own. Its bus continues to the motor sheets.</p>
+        <div id="mainPowerForm" class="form"></div>
+        <h2 class="mt">Unbranched devices</h2>
+        <p class="hint">Surge protective devices, voltage test points (e.g. GracePort), power meters,
+          phase monitors. LOAD side = after the main disconnect; LINE side = before it, so always
+          live. Up to 5 on each side.</p>
+        <table class="grid small" id="mainDevicesTable">
+          <thead><tr></tr></thead>
+          <tbody></tbody>
+        </table>
+        <button id="addMainDevice" class="small">+ Add device</button>
+      </div>
     </div>
   </section>
 

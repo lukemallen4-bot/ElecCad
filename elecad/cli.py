@@ -24,18 +24,18 @@ def gather(args) -> dict:
     files = list(args.inputs) + ([args.motors] if args.motors else [])
     if args.project:
         project.update({k: v for k, v in D.settings_from_toml(args.project.read_text()).items()
-                        if k in ("project", "terminals", "sections", "wires", "wire_types", "modules")})
+                        if k in ("project", "terminals", "sections", "main_power", "main_devices", "wires", "wire_types", "modules")})
     for f in files:
         name = f.name.lower()
         if name.endswith(".json"):
             loaded = D.load_file(f)
-            for key in ("project", "terminals", "sections", "wires", "wire_types", "title_block", "modules"):
+            for key in ("project", "terminals", "sections", "main_power", "main_devices", "wires", "wire_types", "title_block", "modules"):
                 project[key] = loaded[key]
             project["motors"] += loaded["motors"]
             project["io"] += loaded["io"]
         elif name.endswith(".toml"):
             settings = D.settings_from_toml(f.read_text())
-            for key in ("project", "terminals", "sections", "wires", "wire_types", "title_block", "modules"):
+            for key in ("project", "terminals", "sections", "main_power", "main_devices", "wires", "wire_types", "title_block", "modules"):
                 project[key] = settings[key]
         else:
             blob = f.read_bytes()

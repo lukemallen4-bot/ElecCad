@@ -329,6 +329,57 @@ function renderWireTypes() {
   });
 }
 
+function renderMainDevices() {
+  const cols = S.schema.main_devices;
+  const head = $("#mainDevicesTable thead tr");
+  head.innerHTML = cols.map((c) => `<th title="${c.hint || ""}">${c.label}</th>`).join("") + "<th></th>";
+  const tb = $("#mainDevicesTable tbody");
+  tb.innerHTML = "";
+  S.data.main_devices.forEach((d, i) => {
+    const tr = document.createElement("tr");
+    for (const c of cols) {
+      const td = document.createElement("td");
+      let el;
+      if (c.type === "select") {
+        el = document.createElement("select");
+        for (const o of c.options) el.add(new Option(o || "(none)", o));
+        if (d[c.name] && !c.options.includes(d[c.name])) el.add(new Option(d[c.name], d[c.name]));
+      } else {
+        el = document.createElement("input");
+        el.placeholder = c.name === "tag" ? "auto" : "";
+      }
+      el.value = d[c.name] ?? c.default ?? "";
+      el.title = c.hint || "";
+      el.dataset.section = "main_devices";
+      el.dataset.row = i;
+      el.dataset.name = c.name;
+      el.style.minWidth = (c.width || 80) + "px";
+      const set = () => { d[c.name] = c.name === "description" ? el.value : el.value.toUpperCase(); changed(); };
+      el.addEventListener("input", set);
+      el.addEventListener("change", set);
+      td.append(el);
+      tr.append(td);
+    }
+    const td = document.createElement("td");
+    const del = document.createElement("button");
+    del.className = "small";
+    del.textContent = "✕";
+    del.title = "Remove";
+    del.onclick = () => { S.data.main_devices.splice(i, 1); renderMainDevices(); changed(); };
+    td.append(del);
+    tr.append(td);
+    tb.append(tr);
+  });
+}
+
+function addMainDevice() {
+  const row = {};
+  for (const c of S.schema.main_devices) row[c.name] = c.default || "";
+  S.data.main_devices.push(row);
+  renderMainDevices();
+  changed();
+}
+
 function addWireType() {
   S.data.wire_types.push({ name: "", color: "YEL", awg: "18" });
   renderWireTypes();
@@ -411,6 +462,10 @@ function renderProject() {
   renderForm($("#terminalForm"), S.schema.terminals, S.data.terminals, "terminals");
   S.data.sections = S.data.sections || {};
   renderForm($("#sectionsForm"), S.schema.sections, S.data.sections, "sections");
+  S.data.main_power = S.data.main_power || {};
+  S.data.main_devices = S.data.main_devices || [];
+  renderForm($("#mainPowerForm"), S.schema.main_power, S.data.main_power, "main_power");
+  renderMainDevices();
   renderModules();
   renderWires();
   renderWireTypes();
@@ -1120,6 +1175,7 @@ async function init() {
   $("#btnOpen").onclick = () => $("#fileOpen").click();
   $("#btnExample").onclick = loadExample;
   $("#addWireType").onclick = addWireType;
+  $("#addMainDevice").onclick = addMainDevice;
   $("#btnTitleUpload").onclick = () => $("#fileTitle").click();
   $("#fileTitle").onchange = (e) => { if (e.target.files[0]) uploadTitleBlock(e.target.files[0]); e.target.value = ""; };
   $("#btnTitleBuiltin").onclick = () => {

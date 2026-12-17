@@ -158,11 +158,12 @@ def draw_mcp3(blk):
     _attdef(blk, "XREF", -0.4, -0.16, h=0.06, align=TextEntityAlignment.TOP_RIGHT)
 
 
-def draw_disc3(blk):
+def draw_disc3(blk, field: bool = True):
     """3-pole field disconnect (safety switch), connections at y = +/-0.3.
 
     Open blades with a mechanical tie, inside a dashed box marked FIELD to
-    show it's mounted out at the motor, not in the panel.
+    show it's mounted out at the motor, not in the panel. The main
+    disconnect (MDISC3) is the same switch without the FIELD box.
     """
     for x in PX:
         blk.add_line((x, 0.3), (x, 0.1))
@@ -173,6 +174,11 @@ def draw_disc3(blk):
     while x < 0.36:                                     # mechanical tie
         blk.add_line((x, 0.0), (min(x + 0.035, 0.36), 0.0))
         x += 0.06
+    if not field:
+        _attdef(blk, "TAG1", -0.4, 0.05, h=0.09, align=TextEntityAlignment.BOTTOM_RIGHT)
+        _attdef(blk, "RATING", -0.4, -0.05, align=TextEntityAlignment.TOP_RIGHT)
+        _attdef(blk, "XREF", -0.4, -0.16, h=0.06, align=TextEntityAlignment.TOP_RIGHT)
+        return
     # Dashed enclosure, drawn as segments so it shows in any viewer.
     box = [(-0.36, -0.2), (0.42, -0.2), (0.42, 0.2), (-0.36, 0.2), (-0.36, -0.2)]
     for (x0, y0), (x1, y1) in zip(box, box[1:]):
@@ -198,6 +204,47 @@ def draw_fu3(blk):
     _attdef(blk, "TAG1", -0.4, 0.05, align=TextEntityAlignment.BOTTOM_RIGHT)
     _attdef(blk, "RATING", -0.4, -0.05, align=TextEntityAlignment.TOP_RIGHT)
     _attdef(blk, "XREF", -0.4, -0.16, h=0.06, align=TextEntityAlignment.TOP_RIGHT)
+
+
+def draw_src3(blk):
+    """Incoming power: three supply connections (L1-L3) that the main
+    disconnect's line wires start from, and a ground connection beside them."""
+    for x, name in zip(PX, ("L1", "L2", "L3")):
+        blk.add_circle((x, 0.06), 0.035)
+        blk.add_line((x, 0.0), (x, 0.025))
+        blk.add_text(name, height=0.07).set_placement(
+            (x, 0.13), align=TextEntityAlignment.BOTTOM_CENTER)
+    blk.add_circle((0.55, 0.06), 0.035)
+    blk.add_text("PE", height=0.07).set_placement((0.55, 0.13), align=TextEntityAlignment.BOTTOM_CENTER)
+    blk.add_line((0.55, 0.025), (0.55, -0.15))
+    _ground(blk, 0.55, -0.15)
+    _attdef(blk, "TAG1", -0.4, 0.06, h=0.09, align=TextEntityAlignment.MIDDLE_RIGHT)
+
+
+def _ground(blk, x, y):
+    for w, dy in ((0.1, 0), (0.065, -0.04), (0.03, -0.08)):
+        blk.add_line((x - w, y + dy), (x + w, y + dy))
+
+
+def _box3(label: str, ground: bool):
+    """A 3-phase device drawn as a box with its name in it: leads in at the
+    top (y = +0.55), and a ground lead out the right side if it has one."""
+    def draw(blk):
+        blk.add_lwpolyline([(-0.45, -0.35), (0.45, -0.35), (0.45, 0.35), (-0.45, 0.35)], close=True)
+        for x in PX:
+            blk.add_line((x, 0.55), (x, 0.35))
+        if label:
+            blk.add_text(label, height=0.1).set_placement((0, 0.08), align=TextEntityAlignment.MIDDLE_CENTER)
+        if ground:
+            blk.add_line((0.45, -0.2), (0.62, -0.2))
+            blk.add_line((0.62, -0.2), (0.62, -0.3))
+            _ground(blk, 0.62, -0.3)
+        _attdef(blk, "TAG1", -0.52, 0.18, h=0.09, align=TextEntityAlignment.MIDDLE_RIGHT)
+        _attdef(blk, "RATING", -0.52, 0.04, align=TextEntityAlignment.MIDDLE_RIGHT)
+        _attdef(blk, "MODEL", 0, -0.14, h=0.06, align=TextEntityAlignment.MIDDLE_CENTER)
+        _attdef(blk, "DESC1", 0, -0.48, align=TextEntityAlignment.MIDDLE_CENTER)
+        _attdef(blk, "DESC2", 0, -0.6, align=TextEntityAlignment.MIDDLE_CENTER)
+    return draw
 
 
 def draw_vfd(blk):
@@ -319,6 +366,13 @@ POWER_SYMBOLS = {
     "FU3": draw_fu3,
     "MCP3": draw_mcp3,
     "DISC3": draw_disc3,
+    "MDISC3": lambda blk: draw_disc3(blk, field=False),
+    "SRC3": draw_src3,
+    "SPD3": _box3("SPD", True),
+    "VTP3": _box3("VTP", False),
+    "METER3": _box3("PM", True),
+    "PMR3": _box3("PMR", False),
+    "DEV3": _box3("", True),
     "VFD": draw_vfd,
     "DOL": draw_dol,
     "TERM_H": draw_term_h,
@@ -357,7 +411,10 @@ CONNECTIONS = {
     "SOL": _ladder(),
     # Breakers, MCPs, fuses, disconnects: line 1/3/5 on top, load 2/4/6 below.
     **{k: _three_pole(("1", "3", "5"), ("2", "4", "6"), 0.3, -0.3)
-       for k in ("CB3", "MCP3", "FU3", "DISC3")},
+       for k in ("CB3", "MCP3", "FU3", "DISC3", "MDISC3")},
+    **{k: [(2, i + 1, x, 0.55, pin) for i, (x, pin) in enumerate(zip(PX, ("L1", "L2", "L3")))]
+       for k in ("SPD3", "VTP3", "METER3", "PMR3", "DEV3")},
+    "SRC3": [(8, i + 1, x, 0.0, pin) for i, (x, pin) in enumerate(zip(PX, ("L1", "L2", "L3")))],
     "VFD": _three_pole(("L1", "L2", "L3"), ("T1", "T2", "T3"), 0.75, -0.75),
     "DOL": _three_pole(("L1", "L2", "L3"), ("T1", "T2", "T3"), 0.75, -0.75),
     "MOTOR3": [(2, i + 1, x, 0.55, pin) for i, (x, pin) in enumerate(zip(PX, ("T1", "T2", "T3")))],
