@@ -1,4 +1,4 @@
-# ElecCAD v0.8
+# ElecCAD v0.8.1
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -172,7 +172,7 @@ ACADE expects. Components also have `LOC` (FIELD for field devices), `INST`,
 
 | block | used for |
 |---|---|
-| `WD_M` | drawing settings at 0,0: `WIRELAYS = WIRES,RAILS`, `WIRENO_LAY = WIRENO`, reference-based tags/wires, rung spacing, ladder direction |
+| `WD_M` | drawing settings at 0,0: `WIRELAYS = WIRES`, `WIRENO_LAY = WIRENO`, reference-based tags/wires, rung spacing, ladder direction |
 | `WD_MLRH` / `WD_MLRV` | ladder master line reference (first line/column number, rung spacing, rung count) |
 | `WD_WNH` / `WD_WNV` | wire numbers (`WIRENO`), inserted on the wire |
 | `HT0EC` / `VT0EC` | terminals (`TAGSTRIP`, `TERM01`); `T0` means the wire number carries through |
@@ -183,7 +183,7 @@ ACADE expects. Components also have `LOC` (FIELD for field devices), `INST`,
 
 1. Add the DXFs to a new ACADE project and open one.
 2. If ACADE offers to update the `WD_M` block, accept. Then check Drawing
-   Properties > Layers to confirm `WIRES` and `RAILS` are wire layers.
+   Properties > Layers to confirm `WIRES` is a wire layer.
 3. Hover or use Edit Component on a relay contact. It should show its
    parent coil. Run Cross-Reference > Update to see if ACADE agrees with the
    generated `XREF`s.
@@ -262,7 +262,13 @@ CSV --> cli.py --> layout.py --> model.py --> dxf_out.py --> .dxf
 
 ## Layers
 
-BORDER, TITLE, RAILS (red), WIRES (green), WIRENO (yellow), SYMS, PLC (cyan), LINENO, TEXT
+BORDER, TITLE, WIRES (white), WIRENO (yellow), SYMS, PLC (cyan), LINENO, TERMS (magenta), TEXT
+
+All wiring (rails, 3-phase bus, rungs, branch legs, COM/VDC supply lines) is
+on **WIRES**, white, with every line ByLayer, the same as AutoCAD Electrical.
+Wire colors mean something in the field (e.g. red 120V control, blue 24VDC,
+green ground), so the drawing never colors wires for looks.
+`tests/check_connections.py` fails if any wiring is off WIRES or has its own color.
 
 ## Roadmap
 

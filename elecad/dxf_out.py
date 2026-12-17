@@ -19,11 +19,13 @@ from .model import Project, Sheet
 from . import ace
 from .symbols import INVISIBLE, ensure_block, ensure_dot
 
+# All wiring (rails, bus, rungs, branch legs, supply lines) is on WIRES, in
+# white, with every line ByLayer, the same as AutoCAD Electrical's default.
+# Colors are left for real meaning (e.g. wire types), never decoration.
 LAYERS = {            # name: AutoCAD color index
     "BORDER": 7,
     "TITLE": 7,
-    "RAILS": 1,       # red
-    "WIRES": 3,       # green
+    "WIRES": 7,       # white
     "WIRENO": 2,      # yellow
     "SYMS": 7,
     "PLC": 4,         # cyan
@@ -97,7 +99,7 @@ def _draw_wd_m(msp, project: Project, sheet: Sheet) -> None:
         "WIREMODE": "R",
         "WIREFMT": "%N",
         "WINC": "1",
-        "WIRELAYS": "WIRES,RAILS",              # rails and bus are wires too
+        "WIRELAYS": "WIRES",                    # rails, bus and rungs are all on WIRES
         "WIRENO_LAY": "WIRENO",
         "XREFFMT": "%N",
         "ALT_XREFFMT": "%N",                    # our references already carry the sheet
@@ -195,11 +197,11 @@ def _draw_title(msp, project: Project, sheet: Sheet, total: int) -> None:
 def _draw_rails(msp, sheet: Sheet) -> None:
     top, bottom = GEO["rail_top_y"], last_rung_y() - 0.2
     lx, rx = GEO["left_rail_x"], GEO["right_rail_x"]
-    msp.add_line((lx, top), (lx, bottom), dxfattribs={"layer": "RAILS"})
-    msp.add_line((rx, top), (rx, bottom), dxfattribs={"layer": "RAILS"})
-    _text(msp, "+24VDC", lx, top + 0.08, h=0.09, layer="RAILS",
+    msp.add_line((lx, top), (lx, bottom), dxfattribs={"layer": "WIRES"})
+    msp.add_line((rx, top), (rx, bottom), dxfattribs={"layer": "WIRES"})
+    _text(msp, "+24VDC", lx, top + 0.08, h=0.09, layer="TEXT",
           align=TextEntityAlignment.BOTTOM_CENTER)
-    _text(msp, "0VDC", rx, top + 0.08, h=0.09, layer="RAILS",
+    _text(msp, "0VDC", rx, top + 0.08, h=0.09, layer="TEXT",
           align=TextEntityAlignment.BOTTOM_CENTER)
 
     # Supply to the card: +24V feeds output cards, inputs return to 0V.
@@ -293,12 +295,12 @@ def _dot(msp, x, y, layer="WIRES"):
 def _draw_bus(msp, project: Project, sheet: Sheet) -> None:
     x0, x1 = PGEO["bus_left_x"], PGEO["bus_right_x"]
     for y, name in zip(PGEO["bus_y"], ("L1", "L2", "L3")):
-        msp.add_line((x0, y), (x1, y), dxfattribs={"layer": "RAILS"})
-        _text(msp, name, x0 - 0.08, y, layer="RAILS", align=TextEntityAlignment.MIDDLE_RIGHT)
+        msp.add_line((x0, y), (x1, y), dxfattribs={"layer": "WIRES"})
+        _text(msp, name, x0 - 0.08, y, layer="TEXT", align=TextEntityAlignment.MIDDLE_RIGHT)
     top = PGEO["bus_y"][0] + 0.12
-    _text(msp, f"{project.supply}  {sheet.bus_from}", x0, top, h=0.08, layer="RAILS")
+    _text(msp, f"{project.supply}  {sheet.bus_from}", x0, top, h=0.08, layer="TEXT")
     if sheet.bus_to:
-        _text(msp, sheet.bus_to, x1, PGEO["bus_y"][-1] - 0.12, h=0.08, layer="RAILS",
+        _text(msp, sheet.bus_to, x1, PGEO["bus_y"][-1] - 0.12, h=0.08, layer="TEXT",
               align=TextEntityAlignment.TOP_RIGHT)
 
 
