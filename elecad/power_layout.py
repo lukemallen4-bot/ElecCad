@@ -39,6 +39,7 @@ PGEO = {
     "drive_y": 6.0, "drive_half_h": 0.75,
     "motor_y": 3.0, "motor_conn_dy": 0.55,
     "term_gap": 0.12,           # terminal distance from the panel-side device
+    "term_half": 0.035,         # half height of a power terminal
 }
 
 PHASES_IN = ("L1", "L2", "L3")
@@ -140,19 +141,30 @@ def _fill_branch(b: Branch, project: Project) -> None:
             else:
                 suffix = "L"
             to_term = f"T{n}" if sym_b == "MOTOR3" else f"L{n}"
-            wire = Wire(fmt.format(line=b.col_ref, phase=f"{suffix}{n}"),
-                        (x, ya - ha), (x, yb + hb), f"{tag_a}:T{n}", f"{tag_b}:{to_term}")
-            b.wires.append(wire)
-            if strip and locs[tag_a] != locs[tag_b]:
-                # Wire crosses panel <-> field: terminal near the panel-side device.
-                top, bottom = ya - ha, yb + hb
-                if locs[tag_a] == "PANEL":
-                    ty, far = top - PGEO["term_gap"], bottom
-                    panel, field = wire.from_ref, wire.to_ref
-                else:
-                    ty, far = bottom + PGEO["term_gap"], top
-                    panel, field = wire.to_ref, wire.from_ref
-                b.terminals.append(Terminal(strip, x, ty, True, wire.number, panel, field))
-                wire.label_at = (ty + far) / 2   # keep the wire number clear of it
+            number = fmt.format(line=b.col_ref, phase=f"{suffix}{n}")
+            top, bottom = ya - ha, yb + hb
+            from_ref, to_ref = f"{tag_a}:T{n}", f"{tag_b}:{to_term}"
+            if not (strip and locs[tag_a] != locs[tag_b]):
+                b.wires.append(Wire(number, (x, top), (x, bottom), from_ref, to_ref))
+                continue
+            # Wire crosses panel <-> field: a terminal near the panel-side device,
+            # and the wire becomes two wires that land on the terminal's
+            # connection points.
+            key = f"T{number}"
+            if locs[tag_a] == "PANEL":
+                ty = top - PGEO["term_gap"]
+                panel, field_ref = from_ref, to_ref
+            else:
+                ty = bottom + PGEO["term_gap"]
+                panel, field_ref = to_ref, from_ref
+            th = PGEO["term_half"]
+            upper = Wire(number, (x, top), (x, ty + th), from_ref, f"<{key}>")
+            lower = Wire(number, (x, ty - th), (x, bottom), f"<{key}>", to_ref)
+            # Label only the longer half, so the number stays clear of the terminal.
+            short = upper if (top - ty) < (ty - bottom) else lower
+            short.show_label = False
+            b.wires += [upper, lower]
+            b.terminals.append(Terminal(strip, x, ty, True, number, panel, field_ref,
+                                        key=key))
     # Number terminals stretch by stretch (L1-L3, then D1-D3, then T1-T3).
     b.terminals.sort(key=lambda t: (-t.y, t.x))

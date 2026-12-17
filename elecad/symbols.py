@@ -262,6 +262,33 @@ def draw_motor3(blk):
     _attdef(blk, "DESC2", 0, -0.54, align=TextEntityAlignment.MIDDLE_CENTER)
 
 
+# ---- PLC card points --------------------------------------------------------
+# Each I/O point on the card (and its COM / VDC supply) is its own small block,
+# so the wire lands on a real connection point and TERM01 carries the point
+# number, the way a PLC module symbol does in AutoCAD Electrical.
+
+def draw_plc_in(blk):
+    """Input point on the card's left edge: wire comes in from the left."""
+    blk.add_circle((0, 0), 0.04)
+    _attdef(blk, "TERM01", 0.1, 0, align=TextEntityAlignment.MIDDLE_LEFT)
+
+
+def draw_plc_out(blk):
+    """Output point on the card's right edge: wire leaves to the right."""
+    blk.add_circle((0, 0), 0.04)
+    _attdef(blk, "TERM01", -0.1, 0, align=TextEntityAlignment.MIDDLE_RIGHT)
+
+
+def draw_plc_com(blk):
+    """Input card common on the right edge."""
+    _attdef(blk, "TERM01", -0.08, 0, align=TextEntityAlignment.MIDDLE_RIGHT)
+
+
+def draw_plc_vdc(blk):
+    """Output card supply on the left edge."""
+    _attdef(blk, "TERM01", 0.08, 0, align=TextEntityAlignment.MIDDLE_LEFT)
+
+
 # ---- Terminals ------------------------------------------------------------
 
 def draw_term_h(blk):
@@ -269,7 +296,11 @@ def draw_term_h(blk):
     blk.add_lwpolyline([(-0.04, -0.04), (0.04, -0.04), (0.04, 0.04), (-0.04, 0.04)],
                        close=True)
     blk.add_circle((0, 0), 0.018)
-    _attdef(blk, "TERM", 0, -0.08, h=0.06, align=TextEntityAlignment.TOP_CENTER)
+    # Strip name (TAGSTRIP) and terminal number (TERM01), as AutoCAD Electrical
+    # keeps them; shown together as TB1-5.
+    _attdef(blk, "TAGSTRIP", -0.012, -0.08, h=0.06, align=TextEntityAlignment.TOP_RIGHT)
+    blk.add_text("-", height=0.06).set_placement((0, -0.08), align=TextEntityAlignment.TOP_CENTER)
+    _attdef(blk, "TERM01", 0.012, -0.08, h=0.06, align=TextEntityAlignment.TOP_LEFT)
 
 
 def draw_term_v(blk):
@@ -277,7 +308,8 @@ def draw_term_v(blk):
     blk.add_lwpolyline([(-0.035, -0.035), (0.035, -0.035), (0.035, 0.035),
                         (-0.035, 0.035)], close=True)
     blk.add_circle((0, 0), 0.016)
-    _attdef(blk, "TERM", 0.055, 0, h=0.05, align=TextEntityAlignment.MIDDLE_LEFT)
+    _attdef(blk, "TERM01", 0.055, 0, h=0.05, align=TextEntityAlignment.MIDDLE_LEFT)
+    a = blk.add_attdef("TAGSTRIP", (0, 0.05), dxfattribs={"height": 0.03, "flags": 1})
 
 
 POWER_SYMBOLS = {
@@ -288,9 +320,73 @@ POWER_SYMBOLS = {
     "VFD": draw_vfd,
     "DOL": draw_dol,
     "TERM_H": draw_term_h,
+    "PLC_IN": draw_plc_in,
+    "PLC_OUT": draw_plc_out,
+    "PLC_COM": draw_plc_com,
+    "PLC_VDC": draw_plc_vdc,
     "TERM_V": draw_term_v,
     "MOTOR3": draw_motor3,
 }
+
+
+# ---- Wire connection points (AutoCAD Electrical style) -------------------
+# Each point is an invisible X?TERMnn attribute; wires end exactly on its
+# insertion point. The digit says which way the wire comes in:
+#   1 = from the right, 2 = from above, 4 = from the left, 8 = from below.
+# A matching invisible TERMnn attribute holds the pin number.
+# Entries: (direction, nn, x, y, pin)
+
+def _ladder(pin_a="1", pin_b="2"):
+    return [(4, 1, -HW, 0.0, pin_a), (1, 2, HW, 0.0, pin_b)]
+
+
+def _three_pole(top_pins, bottom_pins, top_y, bottom_y, start=1):
+    pts = []
+    for i, x in enumerate(PX):
+        pts.append((2, start + 2 * i, x, top_y, top_pins[i]))
+        pts.append((8, start + 2 * i + 1, x, bottom_y, bottom_pins[i]))
+    return pts
+
+
+CONNECTIONS = {
+    **{k: _ladder() for k in ("NO", "NC", "PB_NO", "PB_NC", "LS_NO", "PROX", "SS")},
+    "CR": _ladder("A1", "A2"),
+    "LT": _ladder("X1", "X2"),
+    "SOL": _ladder(),
+    # Breakers, MCPs, fuses, disconnects: line 1/3/5 on top, load 2/4/6 below.
+    **{k: _three_pole(("1", "3", "5"), ("2", "4", "6"), 0.3, -0.3)
+       for k in ("CB3", "MCP3", "FU3", "DISC3")},
+    "VFD": _three_pole(("L1", "L2", "L3"), ("T1", "T2", "T3"), 0.75, -0.75),
+    "DOL": _three_pole(("L1", "L2", "L3"), ("T1", "T2", "T3"), 0.75, -0.75),
+    "MOTOR3": [(2, i + 1, x, 0.55, pin) for i, (x, pin) in enumerate(zip(PX, ("T1", "T2", "T3")))],
+}
+# Terminals: one TERM01 (the visible number) with a connection on each side.
+# PLC points: TERM01 is visible (the point number), so only X?TERM01 is added.
+PLC_CONNECTIONS = {"PLC_IN": 4, "PLC_OUT": 1, "PLC_COM": 1, "PLC_VDC": 4}
+TERMINAL_CONNECTIONS = {
+    **{k: [(d, 1, 0.0, 0.0)] for k, d in PLC_CONNECTIONS.items()},
+    "TERM_H": [(4, 1, -0.04, 0.0), (1, 1, 0.04, 0.0)],
+    "TERM_V": [(2, 1, 0.0, 0.035), (8, 1, 0.0, -0.035)],
+}
+
+INVISIBLE = 1   # ATTDEF flag
+
+
+def _add_connections(blk, key: str) -> None:
+    for d, n, x, y, pin in CONNECTIONS.get(key, []):
+        blk.add_attdef(f"X{d}TERM{n:02d}", (x, y), text="",
+                       dxfattribs={"height": 0.03, "flags": INVISIBLE})
+        blk.add_attdef(f"TERM{n:02d}", (x, y), text=pin,
+                       dxfattribs={"height": 0.03, "flags": INVISIBLE})
+    for d, n, x, y in TERMINAL_CONNECTIONS.get(key, []):
+        blk.add_attdef(f"X{d}TERM{n:02d}", (x, y), text="",
+                       dxfattribs={"height": 0.03, "flags": INVISIBLE})
+
+
+def connection_points(key: str) -> list[tuple[float, float]]:
+    """Block-relative wire connection points for a symbol (used by tests/editor)."""
+    return ([(x, y) for _, _, x, y, _ in CONNECTIONS.get(key, [])] +
+            [(x, y) for _, _, x, y in TERMINAL_CONNECTIONS.get(key, [])])
 
 
 def block_name(key: str) -> str:
@@ -308,5 +404,8 @@ def define_symbols(doc) -> None:
         blk.add_attdef("DESC2", (0.32, 0.04), dxfattribs={"height": TXT_H})
         # Cross-reference text, below the wire (filled in by xref.py).
         _attdef(blk, "XREF", 0.32, -0.05, h=0.06, align=TextEntityAlignment.TOP_LEFT)
+        _add_connections(blk, key)
     for key, draw in POWER_SYMBOLS.items():
-        draw(doc.blocks.new(block_name(key)))
+        blk = doc.blocks.new(block_name(key))
+        draw(blk)
+        _add_connections(blk, key)

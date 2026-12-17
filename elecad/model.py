@@ -54,7 +54,7 @@ class Wire:
     end: tuple[float, float]
     from_ref: str                   # e.g. PB101:2
     to_ref: str                     # e.g. SLOT1:0
-    label_at: float | None = None   # where along the wire to put its number (optional)
+    show_label: bool = True         # False on the 2nd half of a wire split by a terminal
 
 
 @dataclass
@@ -68,6 +68,7 @@ class Terminal:
     panel_side: str                 # what lands on the panel side, e.g. SLOT1:0
     field_side: str                 # what lands on the field side, e.g. PB100:2
     number: str = ""                # filled in by terminals.py
+    key: str = ""                   # unique id; wires refer to it as "<key>" until numbered
 
 
 @dataclass

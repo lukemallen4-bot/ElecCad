@@ -38,4 +38,16 @@ def number_terminals(project: Project) -> list[str]:
         if key in used:
             warnings.append(f"{t.strip}-{t.number} used twice ({used[key]} and {t.wire_number})")
         used[key] = t.wire_number
+    _fill_wire_refs(project)
     return warnings
+
+
+def _fill_wire_refs(project: Project) -> None:
+    """Wires split at a terminal point to it as "<key>" until it has a number."""
+    names = {f"<{t.key}>": f"{t.strip}-{t.number}"
+             for _, _, t in all_terminals(project) if t.key}
+    for sheet in project.sheets:
+        for group in [r.wires for r in sheet.rungs] + [b.wires for b in sheet.branches]:
+            for w in group:
+                w.from_ref = names.get(w.from_ref, w.from_ref)
+                w.to_ref = names.get(w.to_ref, w.to_ref)

@@ -106,12 +106,14 @@ def _draw_rails(msp, sheet: Sheet) -> None:
     y = supply_y()
     if sheet.io_type == "DI":
         msp.add_line((GEO["module_right_x"], y), (rx, y), dxfattribs={"layer": "WIRES"})
-        _text(msp, "COM", GEO["module_right_x"] - 0.08, y, layer="PLC",
-              align=TextEntityAlignment.MIDDLE_RIGHT)
+        ref = msp.add_blockref(block_name("PLC_COM"), (GEO["module_right_x"], y),
+                               dxfattribs={"layer": "PLC"})
+        ref.add_auto_attribs({"TERM01": "COM"})
     else:
         msp.add_line((lx, y), (GEO["module_left_x"], y), dxfattribs={"layer": "WIRES"})
-        _text(msp, "VDC", GEO["module_left_x"] + 0.08, y, layer="PLC",
-              align=TextEntityAlignment.MIDDLE_LEFT)
+        ref = msp.add_blockref(block_name("PLC_VDC"), (GEO["module_left_x"], y),
+                               dxfattribs={"layer": "PLC"})
+        ref.add_auto_attribs({"TERM01": "VDC"})
 
 
 def _draw_module(msp, sheet: Sheet) -> None:
@@ -132,16 +134,14 @@ def _draw_module(msp, sheet: Sheet) -> None:
         if not rung.io:
             continue
         y = rung.y
-        msp.add_circle((term_x, y), 0.04, dxfattribs={"layer": "PLC"})
-        # Point number next to the terminal, address further inside the box.
+        # Point block (connection point + point number), address further inside.
+        ref = msp.add_blockref(block_name("PLC_IN" if is_in else "PLC_OUT"),
+                               (term_x, y), dxfattribs={"layer": "PLC"})
+        ref.add_auto_attribs({"TERM01": str(rung.io.point)})
         if is_in:
-            _text(msp, str(rung.io.point), x0 + 0.1, y, layer="PLC",
-                  align=TextEntityAlignment.MIDDLE_LEFT)
             _text(msp, rung.io.address, x0 + 0.32, y, h=0.06, layer="PLC",
                   align=TextEntityAlignment.MIDDLE_LEFT)
         else:
-            _text(msp, str(rung.io.point), x1 - 0.1, y, layer="PLC",
-                  align=TextEntityAlignment.MIDDLE_RIGHT)
             _text(msp, rung.io.address, x1 - 0.32, y, h=0.06, layer="PLC",
                   align=TextEntityAlignment.MIDDLE_RIGHT)
 
@@ -152,7 +152,7 @@ def _draw_rungs(msp, sheet: Sheet) -> None:
               layer="LINENO", align=TextEntityAlignment.MIDDLE_RIGHT)
         for w in rung.wires:
             msp.add_line(w.start, w.end, dxfattribs={"layer": "WIRES"})
-            if w.number:
+            if w.number and w.show_label:
                 # Wire numbers sit just above the wire, near the PLC terminal.
                 if sheet.io_type == "DI":
                     x, align = w.end[0] - 0.3, TextEntityAlignment.BOTTOM_RIGHT
@@ -177,7 +177,7 @@ def _draw_terminals(msp, terminals) -> None:
         if t.vertical:
             ref = msp.add_blockref(block_name("TERM_V"), (t.x, t.y),
                                    dxfattribs={"layer": "TERMS"})
-            ref.add_auto_attribs({"TERM": t.number})
+            ref.add_auto_attribs({"TERM01": t.number, "TAGSTRIP": t.strip})
             if t.y not in groups_seen:          # strip name left of the first phase
                 groups_seen.add(t.y)
                 _text(msp, t.strip, t.x - 0.08, t.y, h=0.05, layer="TERMS",
@@ -185,7 +185,7 @@ def _draw_terminals(msp, terminals) -> None:
         else:
             ref = msp.add_blockref(block_name("TERM_H"), (t.x, t.y),
                                    dxfattribs={"layer": "TERMS"})
-            ref.add_auto_attribs({"TERM": f"{t.strip}-{t.number}"})
+            ref.add_auto_attribs({"TERM01": t.number, "TAGSTRIP": t.strip})
 
 
 # ---- Power sheets -------------------------------------------------------
@@ -217,10 +217,10 @@ def _draw_branches(msp, sheet: Sheet) -> None:
         wire_size_done = False
         for w in b.wires:
             msp.add_line(w.start, w.end, dxfattribs={"layer": "WIRES"})
-            if not w.number:
+            if not (w.number and w.show_label):
                 continue
             # Vertical wire: number reads up the wire, just left of it.
-            mid_y = w.label_at if w.label_at is not None else (w.start[1] + w.end[1]) / 2
+            mid_y = (w.start[1] + w.end[1]) / 2
             t = msp.add_text(w.number, height=TXT_H, rotation=90,
                              dxfattribs={"layer": "WIRENO"})
             t.set_placement((w.start[0] - 0.045, mid_y),

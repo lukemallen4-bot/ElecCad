@@ -1,4 +1,4 @@
-# ElecCAD v0.6
+# ElecCAD v0.7
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -110,6 +110,42 @@ numbering = "sequential"   # or "wire"
 `terminal_report.csv` lists every terminal by strip, with the wire number and
 what lands on the panel side and the field side.
 
+## Wire connection points
+
+Every symbol carries AutoCAD Electrical-style connection attributes
+(invisible), and every wire starts and ends exactly on one of them:
+
+| attribute | meaning |
+|---|---|
+| `X1TERMnn` | wire comes in from the right |
+| `X2TERMnn` | wire comes in from above |
+| `X4TERMnn` | wire comes in from the left |
+| `X8TERMnn` | wire comes in from below |
+| `TERMnn` | pin number for that connection |
+
+Pins follow common practice:
+- breakers, MCPs, fuses and disconnects: 1/3/5 in, 2/4/6 out
+- VFDs and starters: L1-L3 in, T1-T3 out
+- motors: T1-T3
+- relay coils: A1/A2
+- PLC points: the point number
+
+Terminals use `TAGSTRIP` + `TERM01` with a connection on each side, so a
+wire through a terminal is two wires: `PB100:2 -> TB1-1` and
+`TB1-1 -> SLOT1:0`. The wire list shows both.
+
+To check every drawing:
+```
+python tests/check_connections.py output/*.dxf
+```
+It fails if any wire end doesn't land on a connection point, rail or bus,
+or if a wire runs through a terminal.
+
+The blocks use AutoCAD Electrical's attribute names, but the sheets are
+not native AutoCAD Electrical drawings yet. ACE's own wire tools also want
+the drawing added to an ACE project, `WIRES` set as a wire layer, and its
+component block conventions.
+
 ## Cross-referencing
 
 As in AutoCAD Electrical, **the same tag means the same device**. After the
@@ -187,6 +223,9 @@ BORDER, TITLE, RAILS (red), WIRES (green), WIRENO (yellow), SYMS, PLC (cyan), LI
 - [x] v0.5: Coil/contact cross-referencing, incl. disconnect aux contacts to PLC inputs
   and starter coils to their power contacts
 - [x] v0.6: Terminal strips (panel/field aware) and terminal report
+- [x] v0.7: X?TERMnn / TERMnn connection points on all symbols; wires split at terminals;
+  PLC card points as connectable blocks; connection checker
+- [ ] Native AutoCAD Electrical recognition (WD_M block, wire layers, ACE block naming)
 - [ ] Field device power/common terminals (+24V, 0V) and terminal strip layout sheets
 - [ ] Control sheets (E-stop strings, relay logic) using the same cross-referencing
 - [ ] Web-based viewer/editor reading `project.json`
