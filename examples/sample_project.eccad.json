@@ -16,6 +16,26 @@
     "power": "TBP",
     "numbering": "sequential"
   },
+  "wires": {
+    "mode": "by wire type",
+    "dc_pos_color": "BLU",
+    "dc_pos_awg": "16",
+    "dc_com_color": "WHT-BLU",
+    "dc_com_awg": "16",
+    "di_color": "BLU",
+    "di_awg": "18",
+    "do_color": "BLU",
+    "do_awg": "18",
+    "power_color": "BLK",
+    "power_awg": "12"
+  },
+  "wire_types": [
+    {
+      "name": "SAFETY 24VDC",
+      "color": "YEL",
+      "awg": "18"
+    }
+  ],
   "modules": [
     {
       "slot": "1",
@@ -43,7 +63,8 @@
       "disconnect": "Y",
       "disc_rating": "30A",
       "wire_size": "#12 AWG",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "motor_tag": "M102",
@@ -61,7 +82,8 @@
       "disconnect": "",
       "disc_rating": "",
       "wire_size": "#14 AWG",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "motor_tag": "M103",
@@ -79,7 +101,8 @@
       "disconnect": "Y",
       "disc_rating": "30A",
       "wire_size": "#14 AWG",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "motor_tag": "M104",
@@ -97,7 +120,8 @@
       "disconnect": "",
       "disc_rating": "",
       "wire_size": "#12 AWG",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "motor_tag": "M105",
@@ -115,7 +139,8 @@
       "disconnect": "DS-EF1",
       "disc_rating": "30A",
       "wire_size": "#14 AWG",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "motor_tag": "M106",
@@ -133,7 +158,8 @@
       "disconnect": "",
       "disc_rating": "",
       "wire_size": "#10 AWG",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     }
   ],
   "io": [
@@ -146,7 +172,8 @@
       "point": "0",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "PB101",
@@ -157,7 +184,8 @@
       "point": "1",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "PB102",
@@ -168,7 +196,8 @@
       "point": "2",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": "SAFETY 24VDC"
     },
     {
       "tag": "SS103",
@@ -179,7 +208,8 @@
       "point": "3",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "PX104",
@@ -190,7 +220,8 @@
       "point": "4",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "PX105",
@@ -201,7 +232,8 @@
       "point": "5",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "LS106",
@@ -212,7 +244,8 @@
       "point": "6",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "LS107",
@@ -223,7 +256,8 @@
       "point": "7",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "CR108",
@@ -234,7 +268,8 @@
       "point": "8",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "CR109",
@@ -245,7 +280,8 @@
       "point": "9",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "DS101",
@@ -256,7 +292,8 @@
       "point": "10",
       "address": "",
       "location": "FIELD",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "CR200",
@@ -267,7 +304,8 @@
       "point": "11",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "PX110",
@@ -278,7 +316,8 @@
       "point": "12",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "MS103",
@@ -289,7 +328,8 @@
       "point": "13",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "CR201",
@@ -300,7 +340,8 @@
       "point": "14",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "CR200",
@@ -311,7 +352,8 @@
       "point": "0",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "CR201",
@@ -322,7 +364,8 @@
       "point": "1",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "SOL202",
@@ -333,7 +376,8 @@
       "point": "2",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "SOL203",
@@ -344,7 +388,8 @@
       "point": "3",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "LT204",
@@ -355,7 +400,8 @@
       "point": "4",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "LT205",
@@ -366,7 +412,8 @@
       "point": "5",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "LT206",
@@ -377,7 +424,8 @@
       "point": "8",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     },
     {
       "tag": "MS103",
@@ -388,7 +436,8 @@
       "point": "6",
       "address": "",
       "location": "",
-      "terminal_strip": ""
+      "terminal_strip": "",
+      "wire_type": ""
     }
   ]
 }

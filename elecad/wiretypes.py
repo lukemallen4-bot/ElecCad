@@ -14,6 +14,13 @@ Wire types (key: what it covers):
     do       DC outputs: PLC output card to the output device
     power    3-phase power: the L1/L2/L3 bus and motor branches. A motor's
              "Wire size" column overrides the gauge for its branch.
+
+Your own wire types (project "wire_types": [{"name", "color", "awg"}], e.g.
+SAFETY 24VDC, YEL, 18) can be given to any motor or I/O row in its Wire type
+column. On an I/O row it colors the rung's signal wires (device to PLC, with
+its terminal); on a motor row the whole branch (the motor's Wire size column
+still sets the gauge if filled). Every one of your wire types also gets its
+layer in every drawing, so it's ready to draw on in AutoCAD Electrical.
 """
 from __future__ import annotations
 
@@ -62,13 +69,42 @@ def by_type(project: Project) -> bool:
     return (project.wires or {}).get("mode", MODES[0]) != "all white"
 
 
-def spec(project: Project, key: str, motor: Motor | None = None) -> tuple[str, str]:
-    """(color, gauge) for a wire type, e.g. ('BLU', '18')."""
+def custom(project: Project, name: str) -> dict | None:
+    """One of the project's own wire types, by name (None if there's no such type)."""
+    for t in project.wire_types or []:
+        if t.get("name") == name:
+            return t
+    return None
+
+
+def spec(project: Project, key: str, motor: Motor | None = None,
+         wire_type: str = "") -> tuple[str, str]:
+    """(color, gauge) for a wire, e.g. ('BLU', '18').
+
+    key: the standard wire type; wire_type: the row's own wire type, if it has one."""
     w = {**defaults(), **{k: v for k, v in (project.wires or {}).items() if v}}
     color, awg = w[f"{key}_color"], w[f"{key}_awg"]
+    own = custom(project, wire_type) if wire_type else None
+    if own:
+        color, awg = own["color"], own["awg"]
     if motor is not None:
         awg = gauge_from_text(motor.wire_size) or awg
     return color, awg
+
+
+def row_type(sheet: Sheet, key: str, owner) -> str:
+    """The row's own wire type, where it applies to a wire of standard type key.
+    Rails and supply lines (+24VDC / 0VDC) are shared, so they keep the standard type."""
+    if owner is None or key in ("dc_pos", "dc_com"):
+        return ""
+    return getattr(owner, "wire_type", "") or ""
+
+
+def label(project: Project, key: str, wire_type: str = "") -> str:
+    """Name of the wire type for the wire list."""
+    if wire_type and custom(project, wire_type):
+        return wire_type
+    return next(lbl for k, lbl, _, _ in TYPES if k == key)
 
 
 def layer_name(color: str, awg: str) -> str:
@@ -88,11 +124,20 @@ def classify(sheet: Sheet, wire: Wire | None = None, rail: str = "") -> str:
     return "di" if sheet.io_type == "DI" else "do"
 
 
-def layer_for(project: Project, key: str, motor: Motor | None = None) -> str:
-    """The layer to draw this wire type on (WIRES when wires are all white)."""
+def layer_for(project: Project, key: str, motor: Motor | None = None,
+              wire_type: str = "") -> str:
+    """The layer to draw this wire on (WIRES when wires are all white)."""
     if not by_type(project):
         return "WIRES"
-    return layer_name(*spec(project, key, motor))
+    return layer_name(*spec(project, key, motor, wire_type))
+
+
+def custom_layers(project: Project) -> list[str]:
+    """Layers for all of the project's own wire types (made in every drawing)."""
+    if not by_type(project):
+        return []
+    return sorted({layer_name(t["color"], t["awg"]) for t in project.wire_types or []
+                   if t.get("color") in COLORS and t.get("awg") in GAUGES})
 
 
 def ensure_layer(doc, name: str) -> str:

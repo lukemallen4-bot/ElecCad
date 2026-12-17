@@ -18,16 +18,18 @@ def write_wire_list(project: Project, out_dir: Path) -> Path:
     path = out_dir / "wire_list.csv"
     with path.open("w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["SHEET", "LINE", "WIRE NO", "FROM", "TO", "COLOR", "AWG"])
+        w.writerow(["SHEET", "LINE", "WIRE NO", "FROM", "TO", "COLOR", "AWG", "WIRE TYPE"])
         for sheet in project.sheets:
-            groups = [(r.line_ref, r.wires, None) for r in sheet.rungs]
-            groups += [(b.col_ref, b.wires, b.motor) for b in sheet.branches]
-            for ref, wires, motor in groups:
+            groups = [(r.line_ref, r.wires, None, r.io) for r in sheet.rungs]
+            groups += [(b.col_ref, b.wires, b.motor, b.motor) for b in sheet.branches]
+            for ref, wires, motor, owner in groups:
                 for wire in wires:
                     if wire.number:
-                        color, awg = WT.spec(project, WT.classify(sheet, wire), motor)
-                        w.writerow([sheet.number, ref, wire.number,
-                                    wire.from_ref, wire.to_ref, color, awg])
+                        key = WT.classify(sheet, wire)
+                        own = WT.row_type(sheet, key, owner)
+                        color, awg = WT.spec(project, key, motor, own)
+                        w.writerow([sheet.number, ref, wire.number, wire.from_ref,
+                                    wire.to_ref, color, awg, WT.label(project, key, own)])
     return path
 
 

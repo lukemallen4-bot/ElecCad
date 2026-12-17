@@ -245,17 +245,108 @@ function renderWires() {
   }
 }
 
+// The project's own wire types: name, color, AWG. Rows pick one by name.
+function renderWireTypes() {
+  const W = S.schema.wires;
+  const tb = $("#wireTypesTable tbody");
+  tb.innerHTML = "";
+  S.data.wire_types.forEach((t, i) => {
+    const tr = document.createElement("tr");
+    const nameTd = document.createElement("td");
+    const name = document.createElement("input");
+    name.value = t.name;
+    name.placeholder = "e.g. SAFETY 24VDC";
+    name.dataset.section = "wire_types";
+    name.dataset.row = i;
+    name.dataset.name = "name";
+    name.oninput = () => { t.name = name.value.toUpperCase(); changed(); };
+    // rows that used the old name follow the rename; dropdowns get the new list
+    name.onchange = () => {
+      const old = name.dataset.was || "";
+      t.name = name.value.trim().toUpperCase();
+      if (old && old !== t.name) {
+        for (const table of ["motors", "io"]) for (const r of S.data[table]) {
+          if ((r.wire_type || "").toUpperCase() === old) r.wire_type = t.name;
+        }
+      }
+      name.dataset.was = t.name;
+      renderWireTypes(); renderTable("motors"); renderTable("io"); changed();
+    };
+    name.dataset.was = t.name;
+    nameTd.append(name);
+    tr.append(nameTd);
+    for (const [key, opts] of [["color", W.colors], ["awg", W.gauges]]) {
+      const td = document.createElement("td");
+      const sel = document.createElement("select");
+      for (const o of opts) sel.add(new Option(key === "awg" ? o + " AWG" : o, o));
+      if (!opts.includes(t[key])) sel.add(new Option(t[key], t[key]));
+      sel.value = t[key];
+      sel.dataset.section = "wire_types";
+      sel.dataset.row = i;
+      sel.dataset.name = key;
+      sel.onchange = () => { t[key] = sel.value; renderWireTypes(); changed(); };
+      if (key === "color") {
+        const sw = document.createElement("span");
+        sw.className = "swatch";
+        sw.style.background = SWATCH[t.color] || "transparent";
+        td.append(sw);
+      }
+      td.append(sel);
+      tr.append(td);
+    }
+    const layer = document.createElement("td");
+    layer.className = "muted";
+    layer.textContent = `${t.color}_${String(t.awg).replace("/", "-")}AWG`;
+    tr.append(layer);
+    const td = document.createElement("td");
+    const del = document.createElement("button");
+    del.className = "small";
+    del.textContent = "✕";
+    del.title = "Remove";
+    del.onclick = async () => {
+      const used = ["motors", "io"].reduce((n, table) =>
+        n + S.data[table].filter((r) => (r.wire_type || "").toUpperCase() === t.name).length, 0);
+      if (used) {
+        const ok = await modal("Remove wire type", `${t.name} is used on ${used} row${used > 1 ? "s" : ""}. ` +
+          "Remove it and put those rows back on the standard wire type?",
+          [{ label: "Cancel", value: false }, { label: "Remove", value: true, primary: true }]);
+        if (!ok) return;
+        for (const table of ["motors", "io"]) for (const r of S.data[table]) {
+          if ((r.wire_type || "").toUpperCase() === t.name) r.wire_type = "";
+        }
+      }
+      S.data.wire_types.splice(i, 1);
+      renderWireTypes(); renderTable("motors"); renderTable("io"); changed();
+    };
+    td.append(del);
+    tr.append(td);
+    tb.append(tr);
+  });
+}
+
+function addWireType() {
+  S.data.wire_types.push({ name: "", color: "YEL", awg: "18" });
+  renderWireTypes();
+  changed();
+  const inputs = $$("#wireTypesTable input");
+  inputs.at(-1)?.focus();
+}
+
 function renderProject() {
   renderForm($("#projectForm"), S.schema.project, S.data.project, "project");
   renderForm($("#terminalForm"), S.schema.terminals, S.data.terminals, "terminals");
   renderModules();
   renderWires();
+  renderWireTypes();
 }
 
 // ---------- data tables --------------------------------------------------------
 const TABLE_EL = { motors: "#motorsTable", io: "#ioTable" };
 
 function optionsFor(table, col, row) {
+  if (col.name === "wire_type") {
+    return ["", ...S.data.wire_types.map((t) => t.name).filter(Boolean)];
+  }
   if (table === "io" && col.name === "device") {
     const list = S.schema.devices[(row.io_type || "").toUpperCase()] || col.options;
     return ["", ...list];
@@ -477,7 +568,7 @@ async function validate() {
 
 function markIssues() {
   $$("td.e, td.w").forEach((td) => { td.classList.remove("e", "w"); td.title = ""; });
-  $$(".form .bad, #modulesTable .bad, #wiresTable .bad").forEach((i) => { i.classList.remove("bad"); i.title = ""; });
+  $$(".form .bad, #modulesTable .bad, #wiresTable .bad, #wireTypesTable .bad").forEach((i) => { i.classList.remove("bad"); i.title = ""; });
   for (const is of S.issues) {
     if (is.table in TABLE_EL) {
       const td = $(`${TABLE_EL[is.table]} td[data-r="${is.row}"][data-c="${is.field}"]`);
@@ -488,8 +579,8 @@ function markIssues() {
       }
       td.title = (td.title ? td.title + "\n" : "") + is.msg;
     } else {
-      const sel = is.table === "modules"
-        ? `#modulesTable [data-row="${is.row}"][data-name="${is.field}"]`
+      const sel = is.table === "modules" || is.table === "wire_types"
+        ? `#${is.table === "modules" ? "modulesTable" : "wireTypesTable"} [data-row="${is.row}"][data-name="${is.field}"]`
         : `[data-section="${is.table}"][data-name="${is.field}"]`;
       const inp = $(sel);
       if (inp) { inp.classList.add("bad"); inp.title = is.msg; }
@@ -611,6 +702,7 @@ async function importFile(file) {
 
   if (out.settings) {
     for (const k of ["project", "terminals", "wires"]) Object.assign(S.data[k], out.settings[k]);
+    if (out.settings.wire_types?.length) S.data.wire_types = out.settings.wire_types;
     if (out.settings.modules.length) S.data.modules = out.settings.modules;
     renderProject();
     changed();
@@ -947,6 +1039,7 @@ async function init() {
   $("#btnNew").onclick = newProject;
   $("#btnOpen").onclick = () => $("#fileOpen").click();
   $("#btnExample").onclick = loadExample;
+  $("#addWireType").onclick = addWireType;
   $("#btnImport").onclick = () => $("#fileImport").click();
   $("#fileOpen").onchange = (e) => { if (e.target.files[0]) openFile(e.target.files[0]); e.target.value = ""; };
   $("#fileImport").onchange = (e) => { if (e.target.files[0]) importFile(e.target.files[0]); e.target.value = ""; };

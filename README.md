@@ -1,4 +1,4 @@
-# ElecCAD v0.13
+# ElecCAD v0.14
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -380,6 +380,29 @@ gauge for that branch, and the branch is labelled with size and color
 WHT-BLU, GRN-YEL, RED-WHT. On AutoCAD's black background BLK shows as dark grey,
 and it prints black.
 
+![Your own wire types](docs/app_wire_types.png)
+
+**Your own wire types.** Add as many as you need under **Your wire types** on
+the Project tab (**+ Add wire type**): a name, a color and an AWG, e.g.
+`SAFETY 24VDC` YEL 18, `120VAC CONTROL` RED 14, `XFMR SECONDARY` BLK 12,
+`GROUND` GRN-YEL 12. In the project file they're `"wire_types": [{"name",
+"color", "awg"}]` (`[[wire_types]]` in project.toml). Then:
+
+- pick one in a motor or I/O row's **Wire type** column. On an I/O row it
+  colors that rung's signal wires (device, terminal, PLC point); the shared
+  +24VDC/0VDC rails stay standard. On a motor row it colors the whole branch
+  (the motor's Wire size column still sets the gauge if it's filled in).
+- every one of your wire types gets its layer (e.g. `YEL_18AWG`) in every
+  drawing and is listed in `WD_M` `WIRELAYS`, so it's ready to draw on in
+  AutoCAD Electrical even where the generator doesn't use it yet.
+- the wire list's **WIRE TYPE** column shows which type each wire is.
+- renaming a wire type updates the rows that use it; removing one that's in
+  use asks first and puts those rows back on the standard type.
+
+Wire types that share a color and gauge share a layer, the same as in ACE,
+where a wire type is its color and size. The example project has one:
+`SAFETY 24VDC` on the emergency stop reset (PB102).
+
 **Wire colors: all white** puts every wire on the single white `WIRES` layer
 instead, exactly as before v0.13. Colors are only ever used for real meaning,
 never decoration. `tests/check_connections.py` fails if any wiring is off a wire
@@ -406,7 +429,8 @@ isn't listed in `WD_M` `WIRELAYS`.
 - [x] v0.12: Example project button; click a device on a sheet to edit its row
 - [x] v0.13: Wire-type layers (ACE style, e.g. BLU_18AWG) with color and AWG per wire type;
   color and AWG in the wire list; motor wire size sets its branch gauge
-- [ ] 120V control and ground wire types, once control sheets and ground wiring are drawn
+- [x] v0.14: Your own wire types (name, color, AWG), assignable per motor or I/O row
+- [ ] Draw transformers, 120V control and safety circuits using your wire types
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically
 - [ ] Field device power/common terminals (+24V, 0V) and terminal strip layout sheets
 - [ ] Control sheets (E-stop strings, relay logic) using the same cross-referencing
