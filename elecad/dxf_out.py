@@ -356,8 +356,11 @@ def _draw_branches(msp, project: Project, sheet: Sheet) -> None:
 
 def _draw_main(msp, project: Project, sheet: Sheet) -> None:
     """Main power sheet: source, main disconnect, bus and unbranched devices."""
-    from .main_layout import MGEO, source_lines
+    from .main_layout import MGEO, conductors, full_load_amps, pole_xs, settings, source_lines
     g = MGEO
+    s = settings(project)
+    names = conductors(s)
+    poles = "3" if len(names) == 3 else "2"
     layer = _wire_layer(msp, project, "power")
     main = sheet.columns[0]
     # Source details beside the incoming connections.
@@ -366,9 +369,14 @@ def _draw_main(msp, project: Project, sheet: Sheet) -> None:
         _text(msp, line, main.x + 0.95, y - i * 0.17, h=0.1 if i == 0 else 0.08,
               layer="TEXT", align=TextEntityAlignment.MIDDLE_LEFT)
     # Bus names and where it goes.
-    for y, name in zip(g["bus_y"], ("L1", "L2", "L3")):
+    for y, name in zip(g["bus_y"], names):
         _text(msp, name, g["bus_right_x"] + 0.08, y, layer="TEXT",
               align=TextEntityAlignment.MIDDLE_LEFT)
+    # Panel full-load amps at the main disconnect.
+    fla = full_load_amps(project)
+    if fla:
+        _text(msp, f"FLA: {fla}", main.x - 0.6, g["disc_y"] - 0.2, h=0.08, layer="TEXT",
+              align=TextEntityAlignment.TOP_RIGHT)
     if sheet.bus_to:
         _text(msp, f"{project.supply}  {sheet.bus_to}", g["bus_right_x"], g["bus_y"][-1] - 0.12,
               h=0.08, layer="TEXT", align=TextEntityAlignment.TOP_RIGHT)
@@ -377,7 +385,7 @@ def _draw_main(msp, project: Project, sheet: Sheet) -> None:
             top = (g["line_tap_y"] if col.side == "LINE" else g["bus_y"])
             _text(msp, str(col.col_ref), col.x, top[0] + 0.15, layer="LINENO",
                   align=TextEntityAlignment.BOTTOM_CENTER)
-            for x, y in zip(phase_xs(col.x), top):
+            for x, y in zip(pole_xs(col.x, poles), top):
                 _dot(msp, x, y, layer)
         for w in col.wires:
             msp.add_line(w.start, w.end, dxfattribs={"layer": layer})
@@ -391,7 +399,7 @@ def _draw_main(msp, project: Project, sheet: Sheet) -> None:
             _insert_symbol(msp, s, extra)
     # Junction dots where the line-side taps leave the incoming lines.
     if any(c.side == "LINE" for c in sheet.columns):
-        for x, y in zip(phase_xs(main.x), g["line_tap_y"]):
+        for x, y in zip(pole_xs(main.x, poles), g["line_tap_y"]):
             _dot(msp, x, y, layer)
 
 

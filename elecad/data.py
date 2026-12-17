@@ -94,13 +94,16 @@ PROJECT_FIELDS = [
          hint="sets auto-generated addresses"),
     _col("location", "Location", hint="city, state; on the title page"),
     _col("panel", "Panel", hint="e.g. CP-01"),
-    _col("supply", "Power supply", default="480VAC 3PH 60HZ"),
     _col("wire_format", "I/O wire number format", default="{line}", hint="{line} = line reference"),
     _col("power_wire_format", "Power wire number format", default="{line}{phase}"),
     _col("notes", "General notes", "textarea", hint="one note per line; listed on the title page"),
 ]
 
 MAIN_FIELDS = [
+    _col("volts", "Supply voltage", "select", ML.VOLTS, "480", hint="volts AC"),
+    _col("phases", "Phases", "select", ML.PHASES, "3",
+         hint="1 phase: 120 / 277 V = L1 + N, 208 / 240 V = L1 + L2"),
+    _col("hz", "Frequency", "select", ML.HERTZ, "60", hint="Hz"),
     _col("source", "Power source", default="UTILITY", hint="where the power comes from, e.g. UTILITY, MCC-1, PANEL LP-2"),
     _col("fault_current", "Available fault current", hint="e.g. 65kA"),
     _col("sccr", "Panel SCCR", hint="short-circuit current rating, e.g. 65kA"),
@@ -109,6 +112,8 @@ MAIN_FIELDS = [
     _col("disc_tag", "Disconnect tag", default="DS1"),
     _col("disc_rating", "Disconnect rating", default="100A"),
     _col("fuse_rating", "Fuse rating", hint="fused disconnect only, e.g. 100A CLASS J"),
+    _col("other_fla", "Other loads (A)", hint="amps of loads that aren't motors (heaters, lights, control power); added to the FLA"),
+    _col("fla", "Panel FLA", hint="blank = sum of the motor FLAs + other loads; shown at the main disconnect"),
 ]
 
 MAIN_DEVICE_COLUMNS = [
@@ -182,7 +187,12 @@ def normalize(data: dict) -> dict:
     out["terminals"].update({k: str(v) for k, v in data.get("terminals", {}).items()})
     out["sections"].update({k: str(v).strip() for k, v in data.get("sections", {}).items()
                             if str(v).strip()})
-    out["main_power"].update({k: str(v).strip() for k, v in data.get("main_power", {}).items()})
+    given = {k: str(v).strip() for k, v in data.get("main_power", {}).items()}
+    if "volts" not in given:      # older project: take volts / phases / Hz from its supply text
+        given.update(ML.parse_supply(str(data.get("project", {}).get("supply", ""))))
+    out["main_power"].update(given)
+    out["project"]["supply"] = ML.supply_text(
+        {**ML.DEFAULTS, **{k: v for k, v in out["main_power"].items() if v}})
     out["main_devices"] = [
         {c["name"]: str(d.get(c["name"], c["default"]) or "").strip().upper()
          if c["name"] != "description" else str(d.get("description", "")).strip()
@@ -329,6 +339,12 @@ def validate(data: dict) -> list[Issue]:
         add(Issue("sections", -1, "plc_io", "error",
                   "PLC / IO sheets must start after the motor sheets"))
     mp = data["main_power"]
+    for key, opts in (("volts", ML.VOLTS), ("phases", ML.PHASES), ("hz", ML.HERTZ)):
+        if mp[key] not in opts:
+            add(Issue("main_power", -1, key, "error", "must be " + ", ".join(opts)))
+    if mp["phases"] == "1" and data["motors"]:
+        add(Issue("main_power", -1, "phases", "warning",
+                  "single-phase supply: the motor sheets still draw a 3-phase bus"))
     if mp["disconnect"] and mp["disconnect"] not in ML.DISCONNECTS:
         add(Issue("main_power", -1, "disconnect", "error", "must be " + ", ".join(ML.DISCONNECTS)))
     tags = set()
@@ -502,7 +518,8 @@ def to_models(data: dict) -> tuple[Project, dict[int, str], list[IOPoint], list[
         date=p["date"] or date.today().isoformat(), platform=p["platform"] or "logix",
         wire_format=p["wire_format"] or "{line}",
         power_wire_format=p["power_wire_format"] or "{line}{phase}",
-        supply=p["supply"], location=p["location"], panel=p["panel"], notes=p["notes"],
+        supply=ML.supply_text({**ML.DEFAULTS, **{k: v for k, v in data["main_power"].items() if v}}),
+        location=p["location"], panel=p["panel"], notes=p["notes"],
         sections=dict(data["sections"]),
         main_power=dict(data["main_power"]),
         main_devices=[dict(d) for d in data["main_devices"]],

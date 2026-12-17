@@ -24,6 +24,7 @@ import re
 
 from .model import Column, PlacedSymbol, Project, Sheet, Wire
 from .power_layout import PGEO, phase_xs
+from .symbols import PX2
 
 MGEO = {
     "main_x": 2.5,                      # main disconnect column (center phase)
@@ -56,8 +57,17 @@ SIDES = ["LOAD", "LINE"]
 PROTECTIONS = ["", "CB", "FU"]
 PROT_SYMBOL = {"CB": "CB3", "FU": "FU3"}
 
+VOLTS = ["480", "600", "240", "208", "277", "120"]
+PHASES = ["3", "1"]
+HERTZ = ["60", "50"]
+
 DEFAULTS = {
+    "volts": "480",
+    "phases": "3",
+    "hz": "60",
     "source": "UTILITY",
+    "other_fla": "",
+    "fla": "",
     "fault_current": "",
     "sccr": "",
     "incoming": "",
@@ -72,13 +82,57 @@ def settings(project: Project) -> dict[str, str]:
     return {**DEFAULTS, **{k: v for k, v in project.main_power.items() if str(v).strip()}}
 
 
+def supply_text(s: dict) -> str:
+    """e.g. 480VAC 3PH 60HZ, or 120VAC 1PH 60HZ."""
+    return f"{s['volts']}VAC {s['phases']}PH {s['hz']}HZ"
+
+
+def conductors(s: dict) -> tuple[str, ...]:
+    """Names of the incoming conductors (ground is drawn separately)."""
+    if s["phases"] == "3":
+        return ("L1", "L2", "L3")
+    return ("L1", "N") if s["volts"] in ("120", "277") else ("L1", "L2")
+
+
+def parse_supply(text: str) -> dict[str, str]:
+    """Volts, phases and Hz from an older free-text supply like '480VAC 3PH 60HZ'."""
+    out = {}
+    m = re.search(r"(\d{3})\s*V", text.upper())
+    if m and m.group(1) in VOLTS:
+        out["volts"] = m.group(1)
+    m = re.search(r"([13])\s*(PH|PHASE)", text.upper())
+    if m:
+        out["phases"] = m.group(1)
+    m = re.search(r"(50|60)\s*HZ", text.upper())
+    if m:
+        out["hz"] = m.group(1)
+    return out
+
+
+def _amps(text: str) -> float:
+    m = re.search(r"\d+(\.\d+)?", text or "")
+    return float(m.group(0)) if m else 0.0
+
+
+def full_load_amps(project: Project, motors=None) -> str:
+    """Panel full-load amps at the main disconnect: what you typed, or the sum
+    of the motor FLAs plus any other loads. '' when there's nothing to add."""
+    s = settings(project)
+    if s["fla"]:
+        return s["fla"].upper() if s["fla"].upper().endswith("A") else f"{s['fla']}A"
+    if motors is None:
+        motors = [b.motor for sh in project.sheets for b in sh.branches]
+    total = sum(_amps(m.fla) for m in motors) + _amps(s["other_fla"])
+    return f"{total:g}A" if total else ""
+
+
 def _digits(tag: str) -> str:
     return re.sub(r"\D", "", tag) or "1"
 
 
 def source_lines(project: Project) -> list[str]:
     s = settings(project)
-    lines = [f"POWER SOURCE: {s['source'].upper()}", project.supply.upper()]
+    lines = [f"POWER SOURCE: {s['source'].upper()}", supply_text(s)]
     if s["fault_current"]:
         lines.append(f"AVAILABLE FAULT CURRENT: {s['fault_current'].upper()}")
     if s["sccr"]:
@@ -103,36 +157,39 @@ def build_main_sheet(project: Project, number: int, to_sheet: int | None) -> She
                   bus_from="", bus_to=f"TO SHEET {to_sheet}" if to_sheet else "")
     fmt = project.power_wire_format
     g = MGEO
+    names = conductors(s)
+    poles = "3" if len(names) == 3 else "2"
     main = Column(col_ref=number * 100, x=g["main_x"], side="MAIN")
-    xs = phase_xs(main.x)
+    xs = pole_xs(main.x, poles)
 
     # Incoming supply -> main disconnect (or breaker) -> fuses -> bus.
-    main.symbols.append(PlacedSymbol("SRC3", main.x, g["src_y"], "", "", {}))
+    src = "SRC3" if poles == "3" else ("SRC2N" if names[1] == "N" else "SRC2")
+    main.symbols.append(PlacedSymbol(src, main.x, g["src_y"], "", "", {}))
     disc_tag = s["disc_tag"] or "DS1"
     chain = []
     if s["disconnect"] == "CIRCUIT BREAKER":
-        chain.append(("CB3", disc_tag, g["disc_y"], {"RATING": s["disc_rating"]}))
+        chain.append((f"CB{poles}", disc_tag, g["disc_y"], {"RATING": s["disc_rating"]}))
     else:
-        chain.append(("MDISC3", disc_tag, g["disc_y"], {"RATING": s["disc_rating"]}))
+        chain.append((f"MDISC{poles}", disc_tag, g["disc_y"], {"RATING": s["disc_rating"]}))
         if s["disconnect"] == "FUSED DISCONNECT":
-            chain.append(("FU3", f"FU{_digits(disc_tag)}", g["fuse_y"],
+            chain.append((f"FU{poles}", f"FU{_digits(disc_tag)}", g["fuse_y"],
                           {"RATING": s["fuse_rating"]}))
     for sym, tag, y, attrs in chain:
         main.symbols.append(PlacedSymbol(sym, main.x, y, tag, "", attrs))
     h = g["half"]
-    for i, x in enumerate(xs):
+    for i, (x, name) in enumerate(zip(xs, names)):
         n = i + 1
         main.wires.append(Wire("", (x, g["src_y"]), (x, chain[0][2] + h),
-                               f"SOURCE:L{n}", f"{chain[0][1]}:L{n}"))
+                               f"SOURCE:{name}", f"{chain[0][1]}:{name}"))
         for (_, ta, ya, _), (_, tb, yb, _) in zip(chain, chain[1:]):
             main.wires.append(Wire(fmt.format(line=main.col_ref, phase=f"D{n}"),
                                    (x, ya - h), (x, yb + h), f"{ta}:T{n}", f"{tb}:L{n}"))
         last_tag, last_y = chain[-1][1], chain[-1][2]
-        main.wires.append(Wire(fmt.format(line=main.col_ref, phase=f"L{n}"),
+        main.wires.append(Wire(fmt.format(line=main.col_ref, phase=name),
                                (x, last_y - h), (x, g["bus_y"][i]),
-                               f"{last_tag}:T{n}", f"BUS:L{n}"))
+                               f"{last_tag}:T{n}", f"BUS:{name}"))
         main.wires.append(Wire("", (x, g["bus_y"][i]), (g["bus_right_x"], g["bus_y"][i]),
-                               f"BUS:L{n}", "BUS"))
+                               f"BUS:{name}", "BUS"))
     sheet.columns.append(main)
 
     # Unbranched devices, line side then load side, each in its own column.
@@ -148,21 +205,28 @@ def build_main_sheet(project: Project, number: int, to_sheet: int | None) -> She
         for i, d in enumerate(devices[:MAX_PER_SIDE]):
             col = Column(col_ref=ref, x=g["first_dev_x"] + i * g["dev_spacing"], side=side)
             ref += 1
-            _fill_device(col, d, tap_y, prot_y, dev_y, fmt)
+            _fill_device(col, d, tap_y, prot_y, dev_y, fmt, names)
             cols.append(col)
         if side == "LINE":
             # Taps off the incoming lines, out to the last line-side column.
-            right = cols[-1].x + 0.25
+            right = pole_xs(cols[-1].x, poles)[-1]
             for i, x in enumerate(xs):
                 main.wires.append(Wire("", (x, tap_y[i]), (right, tap_y[i]),
-                                       f"SOURCE:L{i + 1}", "LINE TAP"))
+                                       f"SOURCE:{names[i]}", "LINE TAP"))
         sheet.columns += cols
     return sheet
 
 
-def _fill_device(col: Column, d: dict, tap_y, prot_y: float, dev_y: float, fmt: str) -> None:
+def pole_xs(cx: float, poles: str) -> tuple[float, ...]:
+    return phase_xs(cx) if poles == "3" else tuple(cx + dx for dx in PX2)
+
+
+def _fill_device(col: Column, d: dict, tap_y, prot_y: float, dev_y: float, fmt: str,
+                 names=("L1", "L2", "L3")) -> None:
     kind = d.get("type") or "OTHER"
     symbol, _, prefix = DEVICE_TYPES.get(kind, DEVICE_TYPES["OTHER"])
+    poles = "3" if len(names) == 3 else "2"
+    symbol = symbol[:-1] + poles
     tag = d.get("tag") or f"{prefix}{col.col_ref}"
     d["tag"] = tag
     desc = (d.get("description") or "").upper()
@@ -170,20 +234,21 @@ def _fill_device(col: Column, d: dict, tap_y, prot_y: float, dev_y: float, fmt: 
     prot = d.get("protection") or ""
     if prot in PROT_SYMBOL:
         ptag = f"{prot}{col.col_ref}"      # e.g. CB402: never clashes with the main FU1
-        chain.append((PROT_SYMBOL[prot], ptag, prot_y, MGEO["half"], {"RATING": d.get("rating", "")}))
+        chain.append((PROT_SYMBOL[prot][:-1] + poles, ptag, prot_y, MGEO["half"],
+                      {"RATING": d.get("rating", "")}))
     chain.append((symbol, tag, dev_y, None, {"MODEL": d.get("model", "")}))
     for sym, t, y, _, attrs in chain:
         col.symbols.append(PlacedSymbol(sym, col.x, y, t, desc if t == tag else "", attrs))
-    for i, x in enumerate(phase_xs(col.x)):
+    for i, (x, name) in enumerate(zip(pole_xs(col.x, poles), names)):
         n = i + 1
         _, first_tag, first_y, first_h, _ = chain[0]
         first_top = first_y + (first_h or MGEO["dev_conn"])
-        number = "" if len(chain) > 1 else fmt.format(line=col.col_ref, phase=f"L{n}")
-        col.wires.append(Wire(number, (x, tap_y[i]), (x, first_top), f"BUS:L{n}",
-                              f"{first_tag}:L{n}"))
+        number = "" if len(chain) > 1 else fmt.format(line=col.col_ref, phase=name)
+        col.wires.append(Wire(number, (x, tap_y[i]), (x, first_top), f"BUS:{name}",
+                              f"{first_tag}:{name}"))
         if len(chain) > 1:
             psym, ptag, py, ph, _ = chain[0]
             _, dtag, dy, _, _ = chain[1]
-            col.wires.append(Wire(fmt.format(line=col.col_ref, phase=f"L{n}"),
+            col.wires.append(Wire(fmt.format(line=col.col_ref, phase=name),
                                   (x, py - ph), (x, dy + MGEO["dev_conn"]),
                                   f"{ptag}:T{n}", f"{dtag}:L{n}"))

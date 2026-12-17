@@ -60,6 +60,15 @@ SPEC = {
     "METER3": ("V", "PM", "parent", "", "_EC3P"),    # power meter
     "PMR3":   ("V", "VR", "parent", "", "_EC3P"),    # phase monitor relay
     "DEV3":   ("V", None, "parent", "", "_ECDEV"),   # anything else, family from tag
+    # 2-pole (single-phase) versions
+    "CB2":    ("V", "CB", "parent", "", "_EC2P"),
+    "FU2":    ("V", "FU", "parent", "", "_EC2P"),
+    "MDISC2": ("V", "DS", "parent", "", "_ECM2P"),
+    "SPD2":   ("V", "SU", "parent", "", "_EC2P"),
+    "VTP2":   ("V", "VM", "parent", "", "_ECVTP2"),
+    "METER2": ("V", "PM", "parent", "", "_EC2P"),
+    "PMR2":   ("V", "VR", "parent", "", "_EC2P"),
+    "DEV2":   ("V", None, "parent", "", "_ECDEV2"),
 }
 
 SPECIAL_NAMES = {
@@ -70,10 +79,12 @@ SPECIAL_NAMES = {
     "PLC_COM": "PLCIOCOM_EC",
     "PLC_VDC": "PLCIOVDC_EC",
     "SRC3": "SRC3_EC",
+    "SRC2": "SRC2_EC",
+    "SRC2N": "SRC2N_EC",
 }
 
 # Default family when it has to come from the tag and the tag doesn't say.
-TAG_DEFAULT = {"CR": "CR", "NO": "CR", "NC": "CR", "DOL": "MS", "DEV3": "DV"}
+TAG_DEFAULT = {"CR": "CR", "NO": "CR", "NC": "CR", "DOL": "MS", "DEV3": "DV", "DEV2": "DV"}
 
 
 def family_from_tag(tag: str, default: str) -> str:

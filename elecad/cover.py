@@ -57,13 +57,14 @@ def project_summary(project: Project) -> list[tuple[str, str]]:
         if s.kind == "io":
             slots.setdefault(s.slot, s.module_catalog)
     drives = sum(1 for m in motors if m.starter == "VFD")
-    from .main_layout import main_description, settings as main_settings
+    from .main_layout import full_load_amps, main_description, settings as main_settings
     main = main_settings(project)
     has_main = any(s.kind == "main" for s in project.sheets)
     rows = [
         ("POWER SUPPLY", project.supply),
         ("POWER SOURCE", main["source"] if has_main else ""),
         ("MAIN DISCONNECT", main_description(project) if has_main else ""),
+        ("FULL LOAD AMPS", full_load_amps(project)),
         ("AVAILABLE FAULT CURRENT", main["fault_current"]),
         ("PANEL SCCR", main["sccr"]),
         ("CONTROL VOLTAGE", "24VDC"),

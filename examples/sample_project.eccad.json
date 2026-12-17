@@ -6,7 +6,6 @@
     "drawn_by": "LMA",
     "date": "",
     "platform": "logix",
-    "supply": "480VAC 3PH 60HZ",
     "wire_format": "{line}",
     "power_wire_format": "{line}{phase}",
     "location": "ANYTOWN, OH",
@@ -452,6 +451,9 @@
     "plc_io": "70"
   },
   "main_power": {
+    "volts": "480",
+    "phases": "3",
+    "hz": "60",
     "source": "UTILITY",
     "fault_current": "65kA",
     "sccr": "65kA",
@@ -459,7 +461,9 @@
     "disconnect": "FUSED DISCONNECT",
     "disc_tag": "DS1",
     "disc_rating": "200A",
-    "fuse_rating": "150A CLASS J"
+    "fuse_rating": "150A CLASS J",
+    "other_fla": "",
+    "fla": ""
   },
   "main_devices": [
     {

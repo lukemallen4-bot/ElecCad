@@ -1,4 +1,4 @@
-# ElecCAD v0.18
+# ElecCAD v0.19
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -448,13 +448,17 @@ be mapped (CUSTOMER_LOC and PANEL are matched automatically).
 Sheet 4 shows where the power comes in and everything before the branches
 (**Main power** tab):
 
+- **Supply:** voltage (120, 208, 240, 277, 480, 600), 1 or 3 phase, 50 or
+  60 Hz. Single phase draws two conductors: L1 + N at 120 / 277 V, L1 + L2
+  at 208 / 240 V, with 2-pole disconnect, fuses, breakers and devices.
 - **Power source:** source (utility, MCC, upstream panel), supply, available
   fault current, panel SCCR and incoming conductors, written beside the
   incoming L1 / L2 / L3 / PE connections.
 - **Main disconnect:** fused disconnect (switch DS1 over fuses FU1), circuit
   breaker, or non-fused disconnect, with tag and ratings. Its load side becomes
   the main bus, which continues to the motor sheets ("TO SHEET 10"); the motor
-  sheets say "FROM SHEET 4".
+  sheets say "FROM SHEET 4". **FLA** is written at the disconnect: the sum of
+  the motor FLAs plus **Other loads**, or the **Panel FLA** you type.
 - **Unbranched devices:** surge protective device (SPD), voltage test points
   (VTP, e.g. GracePort), power meter (PM), phase monitor relay (PMR) or any
   other 3-phase device, each in its own column with an optional breaker or
@@ -528,6 +532,8 @@ preview; a drawing-area setting comes with the sheet sections in the plan.
 - [x] v0.18: Main power sheet: power source details, main disconnect, and
   unbranched devices (SPD, voltage test points, meter, phase monitor) on the
   line or load side
+- [x] v0.19: Supply voltage / phase / Hz on the Main power tab (single-phase
+  main sheets), panel FLA at the main disconnect
 - [ ] Draw transformers, 120V control and safety circuits using your wire types
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically
 - [ ] Field device power/common terminals (+24V, 0V) and terminal strip layout sheets
