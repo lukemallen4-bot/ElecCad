@@ -16,8 +16,12 @@ const S = {
   current: null,       // sheet number in the preview
 };
 
-// ---------- server ---------------------------------------------------------
+// ---------- server (local app) or in-browser engine (online) ------------------
+const ONLINE = !!window.ELECCAD_ONLINE;
+const AUTOSAVE_KEY = "eleccad.autosave";
+
 async function api(path, body) {
+  if (ONLINE) return onlineApi(path, body);
   const opts = body === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   };
@@ -25,6 +29,45 @@ async function api(path, body) {
   const out = await res.json();
   if (!res.ok) throw new Error(out.error || res.statusText);
   return out;
+}
+
+// Same answers as app.py's endpoints, worked out by the engine in this browser.
+async function onlineApi(path, body) {
+  const E = window.ElecEngine;
+  await E.ready;
+  switch (path) {
+    case "/api/schema": return E.json("schema");
+    case "/api/project": {
+      const saved = loadAutosave();
+      return saved ? { data: E.json("normalize", JSON.stringify(saved.data)), path: saved.path, restored: true }
+                   : { data: E.json("empty"), path: null };
+    }
+    case "/api/validate": return E.json("validate", JSON.stringify(body.data));
+    case "/api/open": return { data: E.json("normalize", body.text), path: body.new ? null : body.filename };
+    case "/api/import": return E.json("import_file", body.filename, body.content);
+    case "/api/generate": return E.json("generate", JSON.stringify(body.data));
+    default: throw new Error("not available online: " + path);
+  }
+}
+
+function loadAutosave() {
+  try { return JSON.parse(localStorage.getItem(AUTOSAVE_KEY) || "null"); } catch { return null; }
+}
+
+function autosave() {
+  if (!ONLINE) return;
+  clearTimeout(autosave.t);
+  autosave.t = setTimeout(() => {
+    try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ data: S.data, path: S.path })); } catch {}
+  }, 600);
+}
+
+function downloadBytes(bytes, name, type = "application/octet-stream") {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([bytes], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 // ---------- small UI helpers ---------------------------------------------
@@ -74,11 +117,14 @@ function changed() {
   setDirty(true);
   scheduleValidate();
   updateHeader();
+  autosave();
 }
 
 function updateHeader() {
   $("#projName").textContent = S.data.project.name || "UNTITLED";
-  $("#projPath").textContent = S.path || "(not saved yet)";
+  $("#projPath").textContent = ONLINE
+    ? (S.path ? S.path + " · kept in this browser" : "kept in this browser")
+    : (S.path || "(not saved yet)");
   $("#cntMotors").textContent = S.data.motors.length;
   $("#cntIo").textContent = S.data.io.length;
 }
@@ -426,6 +472,7 @@ function loadData(data, path) {
 }
 
 async function save() {
+  if (ONLINE) return saveOnline();
   let filename = null;
   if (!S.path) {
     const base = (S.data.project.name || "project").toLowerCase().replace(/[^a-z0-9]+/g, "_");
@@ -440,6 +487,24 @@ async function save() {
     updateHeader();
     toast("Saved " + out.path);
   } catch (e) { toast("Save failed: " + e.message, true); }
+}
+
+// Online, "Save" downloads the project file (the browser also keeps a copy).
+async function saveOnline() {
+  let name = S.path;
+  if (!name) {
+    const base = (S.data.project.name || "project").toLowerCase().replace(/[^a-z0-9]+/g, "_");
+    name = await modal("Save project", "File name for the download:",
+      [{ label: "Cancel", value: null }, { label: "Download", value: true, primary: true }], base);
+    if (!name) return;
+  }
+  if (!name.endsWith(".eccad.json")) name = name.replace(/\.json$/, "") + ".eccad.json";
+  downloadBytes(JSON.stringify(S.data, null, 2), name, "application/json");
+  S.path = name;
+  setDirty(false);
+  updateHeader();
+  autosave();
+  toast("Downloaded " + name);
 }
 
 function downloadProject() {
@@ -521,6 +586,7 @@ async function newProject() {
   for (const f of S.schema.terminals) blank.terminals[f.name] = f.default;
   const out = await api("/api/open", { text: JSON.stringify(blank), new: true });
   loadData(out.data, null);
+  autosave();
   showTab("project");
 }
 
@@ -547,7 +613,9 @@ function renderSheets(out, error = null) {
   list.innerHTML = reports.innerHTML = msgs.innerHTML = "";
   $("#btnZip").disabled = !out;
   $("#btnPdf").disabled = !out;
-  $("#outDir").textContent = out ? "Saved to " + out.out_dir : "";
+  $("#outDir").textContent = !out ? "" : ONLINE
+    ? "The files are kept in this browser; download them from the list."
+    : "Saved to " + out.out_dir;
   if (!out) {
     list.innerHTML = '<p class="hint">Generate to see the sheets.</p>';
     $("#preview").innerHTML = "";
@@ -563,14 +631,14 @@ function renderSheets(out, error = null) {
     b.onclick = () => showSheet(s.number);
     list.append(b);
   }
-  reports.innerHTML = "<h4 class='hint'>Files</h4>" +
-    [...out.sheets.map((s) => s.file), ...out.reports]
-      .map((f) => `<a href="/api/file/${encodeURIComponent(f)}">${f}</a>`).join("");
+  reports.innerHTML = "<h4 class='hint'>Files</h4>";
+  for (const f of [...out.sheets.map((s) => s.file), ...out.reports]) reports.append(fileLink(f));
   for (const m of out.messages) addMessage(msgs, m);
   showSheet(out.sheets[0]?.number);
 }
 
 async function downloadPdf() {
+  if (ONLINE) return printSheetsOnline();
   const btn = $("#btnPdf");
   btn.disabled = true;
   btn.textContent = "Making PDF…";
@@ -589,8 +657,7 @@ async function downloadPdf() {
     URL.revokeObjectURL(a.href);
     // list it with the other files (it's also saved in the output folder)
     if (![...$$("#reportList a")].some((l) => l.textContent === name)) {
-      $("#reportList").insertAdjacentHTML("beforeend",
-        `<a href="/api/file/${encodeURIComponent(name)}">${name}</a>`);
+      $("#reportList").append(fileLink(name));
     }
     toast("PDF saved: " + name);
   } catch (e) {
@@ -598,6 +665,62 @@ async function downloadPdf() {
   } finally {
     btn.disabled = false;
     btn.textContent = "Download PDF";
+  }
+}
+
+function fileLink(name) {
+  const a = document.createElement("a");
+  a.textContent = name;
+  if (ONLINE) {
+    a.href = "#";
+    a.onclick = (e) => {
+      e.preventDefault();
+      try { downloadBytes(window.ElecEngine.bytes("file_bytes", name), name); }
+      catch (err) { toast("Couldn't download " + name + ": " + err.message, true); }
+    };
+  } else {
+    a.href = "/api/file/" + encodeURIComponent(name);
+  }
+  return a;
+}
+
+// Online PDF: draw every sheet at 11x17, true scale, and open the browser's
+// print dialog, where "Save as PDF" makes the file. No extra software needed.
+async function printSheetsOnline() {
+  const color = $("#pdfColor").value === "1";
+  const btn = $("#btnPdf");
+  btn.disabled = true;
+  btn.textContent = "Preparing…";
+  await new Promise((r) => setTimeout(r, 20));
+  try {
+    const pages = S.sheets.map((s) =>
+      URL.createObjectURL(new Blob([window.ElecEngine.call("preview", s.number, color ? "print_color" : "print_bw")],
+                                   { type: "image/svg+xml" })));
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+    document.body.append(frame);
+    const doc = frame.contentDocument;
+    const title = `${S.data.project.drawing_prefix || "E"}_sheets`;
+    doc.open();
+    doc.write(`<!DOCTYPE html><html><head><title>${title}</title><style>
+      @page { size: 17in 11in; margin: 0; }
+      html, body { margin: 0; padding: 0; background: #fff; }
+      .pg { width: 17in; height: 11in; break-after: page; page-break-after: always; overflow: hidden; }
+      .pg:last-child { break-after: auto; page-break-after: auto; }
+      .pg img { display: block; width: 17in; height: 11in; }
+    </style></head><body>${pages.map((u) => `<div class="pg"><img src="${u}"></div>`).join("")}</body></html>`);
+    doc.close();
+    await Promise.all([...doc.images].map((img) => img.decode().catch(() => {})));
+    toast('In the print window choose "Save as PDF", paper 11x17 (Tabloid), scale 100%');
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
+    window.focus();              // give the keyboard back to the page (Ctrl+S etc.)
+    setTimeout(() => { frame.remove(); pages.forEach(URL.revokeObjectURL); }, 60000);
+  } catch (e) {
+    toast("Couldn't prepare the PDF: " + e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Print / Save PDF";
   }
 }
 
@@ -615,6 +738,7 @@ function showSheet(n) {
   $$("#sheetList button").forEach((b) => b.classList.toggle("active", +b.dataset.sheet === n));
   const s = S.sheets.find((x) => x.number === n);
   $("#previewTitle").textContent = s ? `${s.file} · ${s.title}` : "";
+  if (ONLINE) return showSheetOnline(n);
   const url = `/api/preview/${n}.svg?t=${Date.now()}`;
   $("#preview").innerHTML = `<img alt="sheet ${n}" src="${url}">`;
   // If the server can't draw it, show why (e.g. a missing package) instead of a broken image.
@@ -629,6 +753,25 @@ function showSheet(n) {
   applyZoom();
 }
 
+function showSheetOnline(n) {
+  const pv = $("#preview");
+  pv.innerHTML = '<p class="hint" style="padding:16px">Drawing…</p>';
+  setTimeout(() => {          // let "Drawing…" paint first
+    try {
+      const svg = window.ElecEngine.call("preview", n, "screen");
+      const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+      pv.innerHTML = `<img alt="sheet ${n}" src="${url}">`;
+      applyZoom();
+    } catch (e) {
+      pv.innerHTML = "";
+      const box = document.createElement("pre");
+      box.className = "previewError";
+      box.textContent = "Couldn't draw the preview: " + e.message;
+      pv.append(box);
+    }
+  }, 20);
+}
+
 function applyZoom() {
   const pv = $("#preview"), img = $("img", pv);
   pv.classList.toggle("fit", S.zoom === "fit");
@@ -638,6 +781,24 @@ function applyZoom() {
 
 // ---------- start ------------------------------------------------------------------
 async function init() {
+  if (ONLINE) {
+    $("#loading").hidden = false;
+    $("#btnSave").textContent = "Save file";
+    $("#btnSave").title = "Download the project as a .eccad.json file (Ctrl+S). The browser also keeps a copy automatically.";
+    $("#btnDownloadProj").hidden = true;
+    $("#dirty").textContent = "changes not downloaded";
+    $("#btnPdf").textContent = "Print / Save PDF";
+    $("#btnPdf").title = "Opens the print window with every sheet at 11x17, true scale. Choose Save as PDF.";
+    document.title = "ElecCAD online";
+    try {
+      await window.ElecEngine.ready;
+    } catch (e) {
+      $("#loadingText").textContent = "ElecCAD couldn't load: " + e.message +
+        ". Check your internet connection and reload the page.";
+      $("#loading").classList.add("failed");
+      return;
+    }
+  }
   S.schema = await api("/api/schema");
   const p = await api("/api/project");
   S.outDir = p.out_dir;
@@ -662,16 +823,26 @@ async function init() {
   $("#btnSave").onclick = save;
   $("#btnDownloadProj").onclick = downloadProject;
   $("#btnGenerate").onclick = generate;
-  $("#btnZip").onclick = () => (location.href = "/api/download.zip");
+  $("#btnZip").onclick = () => {
+    if (!ONLINE) return (location.href = "/api/download.zip");
+    try { downloadBytes(window.ElecEngine.bytes("zip_bytes"), window.ElecEngine.call("zip_name"), "application/zip"); }
+    catch (e) { toast("Couldn't make the zip: " + e.message, true); }
+  };
   $("#btnPdf").onclick = downloadPdf;
   $$(".zoom button").forEach((b) => (b.onclick = () => { S.zoom = b.dataset.zoom; applyZoom(); }));
   window.addEventListener("resize", applyZoom);
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
   });
-  window.addEventListener("beforeunload", (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
+  // The local app warns before closing with unsaved work; online, the browser
+  // keeps an automatic copy, so there's nothing to lose by closing the tab.
+  if (!ONLINE) window.addEventListener("beforeunload", (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
 
   loadData(p.data, p.path);
+  if (ONLINE) {
+    $("#loading").hidden = true;
+    if (p.restored) toast("Picked up where you left off");
+  }
 }
 
 init().catch((e) => toast("ElecCAD couldn't start: " + e.message, true));

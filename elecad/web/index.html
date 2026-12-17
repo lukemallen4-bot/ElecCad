@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>ElecCAD</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="topbar">
@@ -118,7 +118,17 @@
   </div>
 </div>
 <div class="toast" id="toast" hidden></div>
+<div class="loading" id="loading" hidden>
+  <div class="loadingBox">
+    <div class="brand">ElecCAD</div>
+    <div class="spinner"></div>
+    <p id="loadingText">Starting…</p>
+    <p class="hint">Runs entirely in your browser: your projects and drawings stay on this computer.
+      The first visit downloads about 20 MB, so it can take a minute. After that it's quicker.</p>
+  </div>
+</div>
 
-<script src="/app.js"></script>
+<!--ONLINE-->
+<script src="app.js"></script>
 </body>
 </html>

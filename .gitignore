@@ -6,3 +6,5 @@ __pycache__/
 *.dwl2
 .venv/
 *_output/
+_site/
+_build/

@@ -24,6 +24,7 @@ from urllib.parse import unquote, urlparse
 
 from . import data as D
 from .pdf_out import pdf_problem, write_pdf
+from .render import render_svg
 
 WEB = Path(__file__).parent / "web"
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
@@ -61,19 +62,6 @@ def preview_problem() -> str | None:
     except ImportError as exc:
         return PREVIEW_HELP if "PIL" in str(exc) else f"Sheet previews aren't available: {exc}"
     return None
-
-
-def render_svg(dxf_path: Path) -> str:
-    """A sheet as SVG, drawn the way AutoCAD shows model space (black background)."""
-    import ezdxf
-    from ezdxf.addons.drawing import Frontend, RenderContext, layout, svg
-    from ezdxf.addons.drawing.config import BackgroundPolicy, Configuration
-
-    doc = ezdxf.readfile(dxf_path)
-    backend = svg.SVGBackend()
-    cfg = Configuration(background_policy=BackgroundPolicy.BLACK)
-    Frontend(RenderContext(doc), backend, config=cfg).draw_layout(doc.modelspace())
-    return backend.get_string(layout.Page(431.8, 279.4, layout.Units.mm))
 
 
 def make_handler(state: State):

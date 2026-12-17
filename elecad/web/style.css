@@ -126,3 +126,16 @@ aside { overflow: auto; display: flex; flex-direction: column; gap: 12px; }
                 border: 1px solid var(--line); border-radius: 6px; white-space: pre-wrap;
                 font: 13px ui-monospace, Consolas, monospace; }
 select.inline { width: auto; padding: 5px 8px; }
+
+/* Online version: loading screen */
+.loading { position: fixed; inset: 0; background: var(--bg); display: flex;
+           align-items: center; justify-content: center; z-index: 30; }
+.loading[hidden] { display: none; }
+.loadingBox { text-align: center; max-width: 440px; padding: 20px; }
+.loadingBox .brand { font-size: 22px; margin-bottom: 18px; }
+.loadingBox p { margin: 14px 0 0; }
+.spinner { width: 34px; height: 34px; margin: 0 auto; border: 3px solid var(--line);
+           border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
+.loading.failed .spinner { display: none; }
+.loading.failed #loadingText { color: var(--error); }
+@keyframes spin { to { transform: rotate(360deg); } }

@@ -1,4 +1,4 @@
-# ElecCAD v0.10
+# ElecCAD v0.11
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -11,7 +11,31 @@ open directly.
 ![Generated input sheet](docs/sheet_inputs.png)
 ![Generated output sheet](docs/sheet_outputs.png)
 
-## Browser interface
+## Use it online (nothing to install)
+
+**https://lukemallen4-bot.github.io/ElecCad/**
+
+Open the link in Chrome or Edge and it runs. Projects and drawings never leave
+your computer: everything runs inside the browser, and there's no server or
+account. It's the same program as the local app below, with the same tables,
+checks, sheets and reports.
+
+- **First visit:** it downloads about 20 MB (Python and the drawing library),
+  so it can take a minute. Later visits are quicker.
+- **Saving:** **Save file** downloads your project (`.eccad.json`), and
+  **Open** loads one. The browser also keeps an automatic copy, so closing the
+  tab doesn't lose work.
+- **Output:** sheets and reports download from the Sheets tab, one at a time
+  or as a zip.
+- **PDF:** **Print / Save PDF** opens the print window with every sheet at
+  11x17, true scale. Choose *Save as PDF*, paper *11x17 / Tabloid*, scale 100%.
+
+![Online version](docs/online_sheets.png)
+
+The site is rebuilt and published automatically on every push to `main`
+(`.github/workflows/pages.yml` and `scripts/build_site.py`).
+
+## Browser interface (local app)
 
 ```
 pip install -r requirements.txt
@@ -303,6 +327,11 @@ CSV --> cli.py --> layout.py --> model.py --> dxf_out.py --> .dxf
   from these), the `.eccad.json` project format, CSV/XLSX import, all input
   checks, and the one `build()` that the command line and the app both call.
 - **pdf_out.py**: the PDF drawing set (ezdxf drawing add-on + PyMuPDF).
+- **render.py**: draws a sheet as SVG, for previews and for printing.
+- **webapi.py** + **web/browser.js**: the online version. Pyodide (Python
+  compiled for the browser) runs the same `data.py` / `render.py` code in the
+  page. `scripts/build_site.py` bundles the code, the ezdxf wheel and the
+  DejaVu Sans font (`site/fonts`, free license) into `_site/`.
 - **app.py** + **web/**: the local browser interface (standard-library HTTP
   server, plain HTML/JS, no extra installs).
 - **reports.py**: reports come from the same model, so they always match the drawings.
@@ -335,6 +364,7 @@ green ground), so the drawing never colors wires for looks.
   COM white/light blue, 120V control red, ground green; set per rail/rung by voltage and gauge
 - [x] v0.9: Browser interface: editable tables, live checks, Excel paste, import, previews, project files
 - [x] v0.10: PDF drawing set (11x17, 1:1, black & white or color) from the app or `--pdf`
+- [x] v0.11: Online version on GitHub Pages: runs in the browser, nothing to install
 - [ ] Field device power/common terminals (+24V, 0V) and terminal strip layout sheets
 - [ ] Control sheets (E-stop strings, relay logic) using the same cross-referencing
 - [ ] Web-based viewer/editor reading `project.json`
