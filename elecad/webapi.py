@@ -66,7 +66,8 @@ def generate(data_json: str) -> str:
     _svg = {}
     return json.dumps({
         "out_dir": "in your browser",
-        "sheets": [{"number": n, "title": t, "file": p.name} for n, t, p in _last.sheets],
+        "sheets": [{"number": n, "title": t, "file": p.name, "hotspots": _last.hotspots.get(n, [])}
+                   for n, t, p in _last.sheets],
         "reports": [p.name for p in _last.reports],
         "messages": _last.messages,
     })

@@ -1,0 +1,83 @@
+"""Clickable areas on a sheet preview, so clicking a device opens its row.
+
+Each hotspot is a box on the sheet, in fractions of the 17x11 paper measured
+from the top-left corner (what the page needs to lay boxes over the preview),
+plus the table row it came from:
+
+    {"table": "motors", "row": 0, "field": "drive_tag", "tag": "VFD101",
+     "left": 0.14, "top": 0.38, "width": 0.06, "height": 0.14}
+
+I/O sheets get one box per rung (click anywhere on the rung). Power sheets get
+one box per motor branch, with a box per device on top of it, so a click on
+the breaker opens the breaker's column and a click elsewhere opens the motor.
+Device boxes come from the symbols' real extents in the DXF.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from .layout import GEO
+from .model import Sheet
+from .power_layout import PGEO
+
+PAPER_W, PAPER_H = GEO["paper_w"], GEO["paper_h"]
+
+# Power symbol -> the motor-list column it comes from.
+POWER_FIELD = {"MOTOR3": "motor_tag", "VFD": "drive_tag", "DOL": "drive_tag",
+               "CB3": "prot_tag", "MCP3": "prot_tag", "FU3": "prot_tag",
+               "DISC3": "disconnect"}
+
+
+def _box(x0: float, y0: float, x1: float, y1: float, pad: float = 0.0) -> dict:
+    x0, x1 = min(x0, x1) - pad, max(x0, x1) + pad
+    y0, y1 = min(y0, y1) - pad, max(y0, y1) + pad
+    return {"left": round(x0 / PAPER_W, 5), "top": round((PAPER_H - y1) / PAPER_H, 5),
+            "width": round((x1 - x0) / PAPER_W, 5), "height": round((y1 - y0) / PAPER_H, 5)}
+
+
+def _symbol_extents(dxf_path: Path) -> dict[tuple[float, float], tuple]:
+    """Insertion point -> (xmin, ymin, xmax, ymax) of every device symbol."""
+    import ezdxf
+    from ezdxf import bbox
+
+    doc = ezdxf.readfile(dxf_path)
+    out = {}
+    for ref in doc.modelspace().query('INSERT[layer=="SYMS"]'):
+        ext = bbox.extents([ref])
+        if ext.has_data:
+            key = (round(ref.dxf.insert.x, 3), round(ref.dxf.insert.y, 3))
+            out[key] = (ext.extmin.x, ext.extmin.y, ext.extmax.x, ext.extmax.y)
+    return out
+
+
+def sheet_hotspots(sheet: Sheet, dxf_path: Path, row_of: dict[int, int]) -> list[dict]:
+    """row_of maps id(model object) -> its row in the motors or I/O table."""
+    spots: list[dict] = []
+    if sheet.kind == "power":
+        ext = _symbol_extents(dxf_path)
+        half = PGEO["branch_spacing"] / 2 - 0.05
+        top = PGEO["bus_y"][-1] - 0.1
+        bottom = PGEO["motor_y"] - 0.9
+        for b in sheet.branches:
+            row = row_of.get(id(b.motor))
+            if row is None:
+                continue
+            spots.append({"table": "motors", "row": row, "field": "motor_tag",
+                          "tag": b.motor.motor_tag,
+                          **_box(b.x - half, bottom, b.x + half, top)})
+            for s in b.symbols:
+                e = ext.get((round(s.x, 3), round(s.y, 3)))
+                if not e:
+                    continue
+                spots.append({"table": "motors", "row": row,
+                              "field": POWER_FIELD.get(s.symbol, "motor_tag"), "tag": s.tag,
+                              **_box(*e, pad=0.04)})
+    else:
+        half = GEO["rung_spacing"] / 2
+        for r in sheet.rungs:
+            row = row_of.get(id(r.io)) if r.io else None
+            if row is None:
+                continue
+            spots.append({"table": "io", "row": row, "field": "tag", "tag": r.io.tag,
+                          **_box(GEO["left_rail_x"], r.y - half, GEO["right_rail_x"], r.y + half)})
+    return spots

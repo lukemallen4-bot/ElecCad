@@ -46,6 +46,11 @@ async function onlineApi(path, body) {
     case "/api/open": return { data: E.json("normalize", body.text), path: body.new ? null : body.filename };
     case "/api/import": return E.json("import_file", body.filename, body.content);
     case "/api/generate": return E.json("generate", JSON.stringify(body.data));
+    case "/api/example": {
+      const res = await fetch("sample_project.eccad.json");
+      if (!res.ok) throw new Error(`couldn't load the example (${res.status})`);
+      return { text: await res.text() };
+    }
     default: throw new Error("not available online: " + path);
   }
 }
@@ -235,6 +240,13 @@ function renderTable(table) {
     `<th${c.hint ? ` title="${c.hint.replace(/"/g, "&quot;")}"` : ""}>${c.label}</th>`).join("") + "</tr></thead>";
   el.innerHTML = head + "<tbody></tbody>";
   const tb = $("tbody", el);
+  if (!S.data[table].length) {
+    const what = table === "motors" ? "motors" : "I/O points";
+    tb.innerHTML = `<tr class="emptyRow"><td colspan="${cols.length + 1}">No ${what} yet. ` +
+      `Click <b>+ Add row</b>, paste rows from Excel, use <b>Import list…</b>, ` +
+      `or <a href="#" data-example>open the example project</a> to see how it works.</td></tr>`;
+    $("[data-example]", tb).onclick = (e) => { e.preventDefault(); loadExample(); };
+  }
   S.data[table].forEach((row, r) => {
     const tr = document.createElement("tr");
     const num = document.createElement("td");
@@ -590,6 +602,21 @@ async function newProject() {
   showTab("project");
 }
 
+// A finished sample project, so there's something to look at straight away.
+// It opens as a new, unsaved project: Save never overwrites another file with it.
+async function loadExample() {
+  if (!(await confirmDiscard())) return;
+  try {
+    const { text } = await api("/api/example");
+    const out = await api("/api/open", { text, filename: "example", new: true });
+    loadData(out.data, null);
+    autosave();
+    showTab("sheets");
+    await generate();
+    toast("Example project loaded. Click a device on a sheet to edit it");
+  } catch (e) { toast("Couldn't load the example: " + e.message, true); }
+}
+
 // ---------- sheets ------------------------------------------------------------
 async function generate() {
   const btn = $("#btnGenerate");
@@ -618,6 +645,7 @@ function renderSheets(out, error = null) {
     : "Saved to " + out.out_dir;
   if (!out) {
     list.innerHTML = '<p class="hint">Generate to see the sheets.</p>';
+    $("#clickHint").hidden = true;
     $("#preview").innerHTML = "";
     $("#previewTitle").textContent = "";
     if (error) for (const line of error.split("\n")) addMessage(msgs, line);
@@ -634,7 +662,9 @@ function renderSheets(out, error = null) {
   reports.innerHTML = "<h4 class='hint'>Files</h4>";
   for (const f of [...out.sheets.map((s) => s.file), ...out.reports]) reports.append(fileLink(f));
   for (const m of out.messages) addMessage(msgs, m);
-  showSheet(out.sheets[0]?.number);
+  // stay on the sheet you were looking at, e.g. after fixing a row and regenerating
+  const keep = out.sheets.some((s) => s.number === S.current) ? S.current : out.sheets[0]?.number;
+  showSheet(keep);
 }
 
 async function downloadPdf() {
@@ -740,7 +770,7 @@ function showSheet(n) {
   $("#previewTitle").textContent = s ? `${s.file} · ${s.title}` : "";
   if (ONLINE) return showSheetOnline(n);
   const url = `/api/preview/${n}.svg?t=${Date.now()}`;
-  $("#preview").innerHTML = `<img alt="sheet ${n}" src="${url}">`;
+  showPreviewImage(n, url);
   // If the server can't draw it, show why (e.g. a missing package) instead of a broken image.
   $("#preview img").onerror = async () => {
     const msg = await fetch(url).then((r) => r.text()).catch(() => "Preview failed.");
@@ -760,7 +790,7 @@ function showSheetOnline(n) {
     try {
       const svg = window.ElecEngine.call("preview", n, "screen");
       const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-      pv.innerHTML = `<img alt="sheet ${n}" src="${url}">`;
+      showPreviewImage(n, url);
       applyZoom();
     } catch (e) {
       pv.innerHTML = "";
@@ -772,10 +802,60 @@ function showSheetOnline(n) {
   }, 20);
 }
 
+// The sheet image, with a clickable box over each device (from hotspots.py).
+// Boxes are in fractions of the paper, and the image is always the whole
+// 17x11 paper, so they stay in place at any zoom.
+function showPreviewImage(n, url) {
+  const pv = $("#preview");
+  pv.innerHTML = `<div class="sheetWrap"><img alt="sheet ${n}" src="${url}"><div class="hotspots"></div></div>`;
+  const layer = $(".hotspots", pv);
+  const spots = S.sheets.find((x) => x.number === n)?.hotspots || [];
+  $("#clickHint").hidden = !spots.length;
+  for (const h of spots) {
+    const b = document.createElement("button");
+    b.className = "hotspot" + (h.field === "motor_tag" && h.height > 0.4 ? " branch" : "");
+    b.style.cssText = `left:${h.left * 100}%;top:${h.top * 100}%;width:${h.width * 100}%;height:${h.height * 100}%`;
+    const label = S.schema[h.table].find((c) => c.name === h.field)?.label || h.field;
+    b.title = `${h.tag} · ${h.table === "motors" ? "Motors" : "I/O"} row ${h.row + 1} (${label}). Click to edit`;
+    b.onclick = () => editFromSheet(h);
+    layer.append(b);
+  }
+}
+
+// A generated tag (e.g. CB101 when Prot. tag is blank) has no cell of its own,
+// so the click goes to the column you'd most likely change for that device.
+const BLANK_FALLBACK = { prot_tag: "rating", drive_tag: "drive_model" };
+
+function editFromSheet(h) {
+  const row = S.data[h.table][h.row];
+  if (!row) return toast("That row is gone; generate again", true);
+  const field = !row[h.field] && BLANK_FALLBACK[h.field] ? BLANK_FALLBACK[h.field] : h.field;
+  showTab(h.table);
+  focusCell(h.table, h.row, field);
+  const tr = $(`${TABLE_EL[h.table]} td[data-r="${h.row}"]`)?.closest("tr");
+  if (tr) {
+    tr.classList.remove("flash");
+    void tr.offsetWidth;          // restart the animation
+    tr.classList.add("flash");
+  }
+  toast("Edit the row, then Generate again to update the sheet");
+}
+
 function applyZoom() {
-  const pv = $("#preview"), img = $("img", pv);
+  const pv = $("#preview"), wrap = $(".sheetWrap", pv);
   pv.classList.toggle("fit", S.zoom === "fit");
-  if (img) img.style.width = S.zoom === "fit" ? "" : pv.clientWidth * +S.zoom + "px";
+  if (!wrap) return zoomButtons();
+  if (S.zoom === "fit") {
+    // largest 17:11 box that fits the pane, so the boxes sit on the drawing
+    const w = Math.min(pv.clientWidth, pv.clientHeight * 17 / 11);
+    wrap.style.width = w + "px";
+  } else {
+    wrap.style.width = pv.clientWidth * +S.zoom + "px";
+  }
+  zoomButtons();
+}
+
+function zoomButtons() {
   $$(".zoom button").forEach((b) => b.classList.toggle("active", b.dataset.zoom === S.zoom));
 }
 
@@ -817,6 +897,7 @@ async function init() {
   };
   $("#btnNew").onclick = newProject;
   $("#btnOpen").onclick = () => $("#fileOpen").click();
+  $("#btnExample").onclick = loadExample;
   $("#btnImport").onclick = () => $("#fileImport").click();
   $("#fileOpen").onchange = (e) => { if (e.target.files[0]) openFile(e.target.files[0]); e.target.value = ""; };
   $("#fileImport").onchange = (e) => { if (e.target.files[0]) importFile(e.target.files[0]); e.target.value = ""; };

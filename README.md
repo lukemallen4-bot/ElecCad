@@ -1,4 +1,4 @@
-# ElecCAD v0.11
+# ElecCAD v0.12
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -29,6 +29,8 @@ checks, sheets and reports.
   or as a zip.
 - **PDF:** **Print / Save PDF** opens the print window with every sheet at
   11x17, true scale. Choose *Save as PDF*, paper *11x17 / Tabloid*, scale 100%.
+- **Try it:** **Example** opens a finished sample project (6 motors, 23 I/O
+  points) and generates its sheets, so there's something to look at straight away.
 
 ![Online version](docs/online_sheets.png)
 
@@ -64,6 +66,15 @@ else still works, and the app tells you what to install.
   Hover a cell for the reason, or click a problem in the list to jump to it.
   The checks include duplicate tags, a PLC point used twice, the wrong device
   for DI/DO, an MCP with no starter, a slot with no module, and blank HP/rating.
+- **Click to edit:** click a device on a sheet preview (a breaker, VFD, motor,
+  or anywhere on an I/O rung) and the app jumps to its row in the Motors or I/O
+  table, with the cursor in that device's column. Fix it, press Generate, and
+  you're back on the same sheet. (A generated tag like CB101 has no cell of its
+  own, so a click on it goes to the rating instead.)
+
+  ![Click a device to edit it](docs/app_click_edit.png)
+- **Example:** opens a finished sample project as a new, unsaved project.
+  Saving it asks for a new file name, so it never overwrites your work.
 - **Sheets tab:** Generate, preview each sheet (fit / 150% / 250%), download
   any DXF or report, or everything as a zip. **Download PDF** makes one PDF of
   all sheets: 11x17 pages at true 1:1 scale, in black and white (the default,
@@ -365,6 +376,8 @@ green ground), so the drawing never colors wires for looks.
 - [x] v0.9: Browser interface: editable tables, live checks, Excel paste, import, previews, project files
 - [x] v0.10: PDF drawing set (11x17, 1:1, black & white or color) from the app or `--pdf`
 - [x] v0.11: Online version on GitHub Pages: runs in the browser, nothing to install
+- [x] v0.12: Example project button; click a device on a sheet to edit its row
+- [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically
 - [ ] Field device power/common terminals (+24V, 0V) and terminal strip layout sheets
 - [ ] Control sheets (E-stop strings, relay logic) using the same cross-referencing
 - [ ] Web-based viewer/editor reading `project.json`

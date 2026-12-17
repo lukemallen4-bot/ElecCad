@@ -17,6 +17,7 @@
   <div class="actions">
     <button id="btnNew" title="Start an empty project">New</button>
     <button id="btnOpen" title="Open a .eccad.json project file">Open…</button>
+    <button id="btnExample" title="Open a finished sample project: 6 motors and 23 I/O points">Example</button>
     <button id="btnImport" title="Add rows from a motor or I/O list (.csv, .xlsx), or settings from project.toml">Import list…</button>
     <button id="btnSave" class="primary" title="Save (Ctrl+S)">Save</button>
     <button id="btnDownloadProj" title="Download the project file">Download</button>
@@ -98,6 +99,7 @@
       </aside>
       <div class="previewPane">
         <div class="zoom">
+          <span class="hint clickHint" id="clickHint" hidden>Click a device to edit its row</span>
           <button data-zoom="fit" class="active">Fit</button>
           <button data-zoom="1.5">150%</button>
           <button data-zoom="2.5">250%</button>

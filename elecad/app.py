@@ -27,6 +27,7 @@ from .pdf_out import pdf_problem, write_pdf
 from .render import render_svg
 
 WEB = Path(__file__).parent / "web"
+EXAMPLE = Path(__file__).parent.parent / "examples" / "sample_project.eccad.json"
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
 
@@ -105,6 +106,10 @@ def make_handler(state: State):
                     return self._json({"data": state.data,
                                        "path": str(state.path) if state.path else None,
                                        "out_dir": str(state.out_dir)})
+            if path == "/api/example":
+                if not EXAMPLE.exists():
+                    return self._json({"error": "the example project isn't in this copy of ElecCAD"}, 404)
+                return self._json({"text": EXAMPLE.read_text(encoding="utf-8")})
             if path.startswith("/api/preview/") and path.endswith(".svg"):
                 return self._preview(path)
             if path == "/api/download.zip":
@@ -254,7 +259,8 @@ def make_handler(state: State):
                 r = state.result
                 return {
                     "out_dir": str(state.out_dir),
-                    "sheets": [{"number": n, "title": t, "file": p.name} for n, t, p in r.sheets],
+                    "sheets": [{"number": n, "title": t, "file": p.name, "hotspots": r.hotspots.get(n, [])}
+                               for n, t, p in r.sheets],
                     "reports": [p.name for p in r.reports],
                     "messages": r.messages,
                 }

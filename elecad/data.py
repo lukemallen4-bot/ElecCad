@@ -368,6 +368,7 @@ class BuildResult:
     sheets: list[tuple[int, str, Path]] = field(default_factory=list)   # (number, title, dxf)
     reports: list[Path] = field(default_factory=list)
     messages: list[str] = field(default_factory=list)
+    hotspots: dict[int, list[dict]] = field(default_factory=dict)   # sheet number -> clickable boxes
 
 
 def build(data: dict, out_dir: Path, dwg: bool = False, pdf: str | None = None) -> BuildResult:
@@ -376,6 +377,7 @@ def build(data: dict, out_dir: Path, dwg: bool = False, pdf: str | None = None) 
     pdf: None (no PDF), "bw" (black and white) or "color" - one PDF of all sheets.
     """
     from .dxf_out import write_sheet
+    from .hotspots import sheet_hotspots
     from .reports import (write_io_report, write_motor_schedule, write_project_json,
                           write_terminal_report, write_wire_list, write_xref_report)
     from .terminals import number_terminals
@@ -405,9 +407,14 @@ def build(data: dict, out_dir: Path, dwg: bool = False, pdf: str | None = None) 
     stale_pdf = pdf_path(project, out_dir)
     if stale_pdf.exists():            # an old PDF would no longer match the sheets
         stale_pdf.unlink()
+    row_of = {id(m): i for i, m in enumerate(motors)} | {id(p): i for i, p in enumerate(points)}
     for sheet in project.sheets:
         path = write_sheet(project, sheet, out_dir)
         result.sheets.append((sheet.number, sheet.title, path))
+        try:
+            result.hotspots[sheet.number] = sheet_hotspots(sheet, path, row_of)
+        except Exception:     # click-to-edit is a convenience; never block a build
+            result.hotspots[sheet.number] = []
         if dwg:
             result.messages.append(_to_dwg(path))
     for path in (write_wire_list(project, out_dir), write_io_report(project, out_dir),
