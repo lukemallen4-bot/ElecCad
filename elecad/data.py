@@ -1,0 +1,421 @@
+"""Project data: one place for the input format, validation and the build.
+
+Both the command line (cli.py) and the web app (app.py) go through here, so
+a check or a column added once shows up everywhere.
+
+A project is plain JSON (saved as *.eccad.json):
+
+    {
+      "project":   {"name": ..., "customer": ..., "drawing_prefix": "E", ...},
+      "terminals": {"inputs": "TB1", "outputs": "TB2", "power": "TBP", "numbering": "sequential"},
+      "modules":   [{"slot": 1, "catalog": "1756-IB16"}, ...],
+      "motors":    [{"motor_tag": "M101", "hp": "5", ...}, ...],
+      "io":        [{"tag": "PB100", "io_type": "DI", ...}, ...]
+    }
+
+Every row value is a string, exactly as typed, so nothing is lost or
+reformatted between the table, the file and the CSVs.
+"""
+from __future__ import annotations
+
+import csv
+import io as _io
+import json
+import re
+import tomllib
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+
+from .layout import INPUT_DEVICES, OUTPUT_DEVICES, build_project
+from .model import IOPoint, Motor, Project
+
+FILE_SUFFIX = ".eccad.json"
+
+
+# ---- Schema ---------------------------------------------------------------
+# What the tables and forms show. The web app builds itself from this.
+
+def _col(name, label, kind="text", options=None, default="", hint="", width=90):
+    return {"name": name, "label": label, "type": kind, "options": options or [],
+            "default": default, "hint": hint, "width": width}
+
+
+MOTOR_COLUMNS = [
+    _col("motor_tag", "Motor", width=70, hint="e.g. M101"),
+    _col("description", "Description", width=190),
+    _col("hp", "HP", width=45),
+    _col("fla", "FLA", width=45),
+    _col("volts", "Volts", default="480", width=50),
+    _col("starter", "Starter", "select", ["VFD", "DOL", "NONE"], "VFD", width=70,
+         hint="VFD, across-the-line starter (DOL), or none"),
+    _col("drive_tag", "Drive / starter tag", width=95, hint="blank = auto (VFD101 / MS101)"),
+    _col("drive_model", "Model", width=110, hint="drive or contactor catalog no."),
+    _col("starter_loc", "Mounted", "select", ["PANEL", "FIELD"], "PANEL", width=70,
+         hint="where the VFD/starter is mounted; decides power terminals"),
+    _col("protection", "Protection", "select", ["CB", "FU", "MCP"], "CB", width=70),
+    _col("rating", "Rating", width=55),
+    _col("prot_tag", "Prot. tag", width=70, hint="blank = auto (CB101 / FU101 / MCP101)"),
+    _col("disconnect", "Field disc.", width=70, hint="Y = auto tag (DS101), blank = none, or a tag"),
+    _col("disc_rating", "Disc. rating", width=60),
+    _col("wire_size", "Wire size", width=70),
+    _col("terminal_strip", "Strip", width=55, hint="override the power strip for this branch"),
+]
+
+IO_COLUMNS = [
+    _col("tag", "Tag", width=75),
+    _col("description", "Description", width=230),
+    _col("io_type", "Type", "select", ["DI", "DO"], "DI", width=55),
+    _col("device", "Device", "select", sorted(INPUT_DEVICES) + sorted(OUTPUT_DEVICES), "",
+         width=75, hint="inputs: PB_NO PB_NC NO NC LS_NO PROX SS; outputs: CR LT SOL"),
+    _col("slot", "Slot", "int", width=45),
+    _col("point", "Point", "int", width=45),
+    _col("address", "Address", width=130, hint="blank = auto"),
+    _col("location", "Location", "select", ["", "FIELD", "PANEL"], "", width=70,
+         hint="blank = by device type (relay contacts/coils = PANEL)"),
+    _col("terminal_strip", "Strip", width=55, hint="override the terminal strip"),
+]
+
+PROJECT_FIELDS = [
+    _col("name", "Project name", default="UNTITLED"),
+    _col("customer", "Customer"),
+    _col("drawing_prefix", "Drawing prefix", default="E", hint="sheets are named E-001, E-002 ..."),
+    _col("drawn_by", "Drawn by"),
+    _col("date", "Date", hint="blank = today"),
+    _col("platform", "PLC platform", "select", ["logix", "siemens"], "logix",
+         hint="sets auto-generated addresses"),
+    _col("supply", "Power supply", default="480VAC 3PH 60HZ"),
+    _col("wire_format", "I/O wire number format", default="{line}", hint="{line} = line reference"),
+    _col("power_wire_format", "Power wire number format", default="{line}{phase}"),
+]
+
+TERMINAL_FIELDS = [
+    _col("inputs", "Input strip", default="TB1", hint="blank = no terminals"),
+    _col("outputs", "Output strip", default="TB2"),
+    _col("power", "Power strip", default="TBP"),
+    _col("numbering", "Numbering", "select", ["sequential", "wire"], "sequential"),
+]
+
+SCHEMA = {
+    "motors": MOTOR_COLUMNS,
+    "io": IO_COLUMNS,
+    "project": PROJECT_FIELDS,
+    "terminals": TERMINAL_FIELDS,
+    "devices": {"DI": sorted(INPUT_DEVICES), "DO": sorted(OUTPUT_DEVICES)},
+}
+
+
+def empty_project() -> dict:
+    return {
+        "project": {f["name"]: f["default"] for f in PROJECT_FIELDS},
+        "terminals": {f["name"]: f["default"] for f in TERMINAL_FIELDS},
+        "modules": [],
+        "motors": [],
+        "io": [],
+    }
+
+
+def normalize(data: dict) -> dict:
+    """Fill in anything missing and make every row value a string."""
+    out = empty_project()
+    out["project"].update({k: str(v) for k, v in data.get("project", {}).items()})
+    out["terminals"].update({k: str(v) for k, v in data.get("terminals", {}).items()})
+    out["modules"] = [{"slot": str(m.get("slot", "")), "catalog": str(m.get("catalog", ""))}
+                      for m in data.get("modules", [])]
+    for table, cols in (("motors", MOTOR_COLUMNS), ("io", IO_COLUMNS)):
+        out[table] = [{c["name"]: str(row.get(c["name"], "") or "").strip() for c in cols}
+                      for row in data.get(table, [])]
+    for r in out["motors"]:
+        # Blanks that have a fixed meaning are written out, so the table shows
+        # exactly what gets drawn. (A blank starter means VFD if there's a
+        # drive tag, otherwise none.)
+        r["starter"] = r["starter"].upper() or ("VFD" if r["drive_tag"] else "NONE")
+        r["starter_loc"] = r["starter_loc"].upper() or "PANEL"
+        r["protection"] = r["protection"].upper() or "CB"
+        r["volts"] = r["volts"] or "480"
+    return out
+
+
+# ---- Files ------------------------------------------------------------------
+
+def load_file(path: Path) -> dict:
+    return normalize(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def save_file(data: dict, path: Path) -> None:
+    Path(path).write_text(json.dumps(normalize(data), indent=2), encoding="utf-8")
+
+
+def rows_from_csv_text(text: str) -> tuple[str, list[dict]]:
+    """Parse CSV (or tab-separated, as pasted from Excel). Returns (table, rows),
+    where table is 'motors' or 'io', worked out from the headers."""
+    text = text.lstrip("\ufeff")
+    first = text.splitlines()[0] if text.strip() else ""
+    delim = "\t" if first.count("\t") > first.count(",") else ","
+    reader = csv.DictReader(_io.StringIO(text), delimiter=delim)
+    headers = [h.strip().lower() for h in (reader.fieldnames or [])]
+    if "motor_tag" in headers:
+        table, cols = "motors", MOTOR_COLUMNS
+    elif "io_type" in headers:
+        table, cols = "io", IO_COLUMNS
+    else:
+        raise ValueError("couldn't tell what this list is: it needs a motor_tag column "
+                         "(motor list) or an io_type column (I/O list)")
+    names = {c["name"] for c in cols}
+    rows = []
+    for raw in reader:
+        row = {k.strip().lower(): (v or "").strip() for k, v in raw.items() if k}
+        if any(row.values()):
+            rows.append({n: row.get(n, "") for n in names})
+    return table, rows
+
+
+def rows_from_xlsx(blob: bytes) -> tuple[str, list[dict]]:
+    """First worksheet of an .xlsx, read like a CSV. Needs openpyxl."""
+    try:
+        import openpyxl
+    except ImportError as exc:
+        raise ValueError("reading .xlsx needs openpyxl (pip install openpyxl); "
+                         "or save the sheet as CSV") from exc
+    ws = openpyxl.load_workbook(_io.BytesIO(blob), read_only=True, data_only=True).active
+    buf = _io.StringIO()
+    w = csv.writer(buf)
+    for r in ws.iter_rows(values_only=True):
+        w.writerow(["" if v is None else v for v in r])
+    return rows_from_csv_text(buf.getvalue())
+
+
+def settings_from_toml(text: str) -> dict:
+    """The older project.toml (title block, terminals, modules) as project data."""
+    cfg = tomllib.loads(text)
+    data = empty_project()
+    data["project"].update({k: str(v) for k, v in cfg.get("project", {}).items()})
+    data["terminals"].update({k: str(v) for k, v in cfg.get("terminals", {}).items()})
+    data["modules"] = [{"slot": str(k), "catalog": str(v)}
+                       for k, v in cfg.get("modules", {}).items()]
+    return data
+
+
+# ---- Validation -------------------------------------------------------------
+
+@dataclass
+class Issue:
+    table: str          # "motors", "io", "project", "terminals", "modules"
+    row: int            # row index in that table (-1 = not a row)
+    field: str          # column name ("" = whole row)
+    level: str          # "error" (blocks generating) or "warning"
+    msg: str
+
+    def text(self) -> str:
+        where = f"{self.table} row {self.row + 1}" if self.row >= 0 else self.table
+        return f"{self.level.upper()} {where}{' ' + self.field if self.field else ''}: {self.msg}"
+
+
+def _is_int(v: str) -> bool:
+    return bool(re.fullmatch(r"\d+", v.strip()))
+
+
+def _is_number(v: str) -> bool:
+    return bool(re.fullmatch(r"\d+(\.\d+)?|\d+/\d+", v.strip()))
+
+
+def validate(data: dict) -> list[Issue]:
+    data = normalize(data)
+    issues: list[Issue] = []
+    add = issues.append
+
+    t = data["terminals"]
+    if t["numbering"] not in ("sequential", "wire"):
+        add(Issue("terminals", -1, "numbering", "error", "must be sequential or wire"))
+    p = data["project"]
+    for key in ("wire_format", "power_wire_format"):
+        try:
+            p[key].format(line=100, phase="L1")
+        except (KeyError, IndexError, ValueError):
+            add(Issue("project", -1, key, "error",
+                      "unknown placeholder; use {line} (and {phase} for power)"))
+    module_slots = set()
+    for i, m in enumerate(data["modules"]):
+        if not _is_int(m["slot"]):
+            add(Issue("modules", i, "slot", "error", "slot must be a whole number"))
+        else:
+            module_slots.add(int(m["slot"]))
+
+    # Motors
+    seen: dict[str, int] = {}
+    for i, r in enumerate(data["motors"]):
+        tag = r["motor_tag"]
+        if not tag:
+            add(Issue("motors", i, "motor_tag", "error", "motor tag is required"))
+        elif tag in seen:
+            add(Issue("motors", i, "motor_tag", "error",
+                      f"{tag} is also on row {seen[tag] + 1}"))
+        else:
+            seen[tag] = i
+        prot = r["protection"].upper() or "CB"
+        if prot not in ("CB", "FU", "MCP"):
+            add(Issue("motors", i, "protection", "error", "must be CB, FU or MCP"))
+        starter = r["starter"].upper() or ("VFD" if r["drive_tag"] else "NONE")
+        if starter not in ("VFD", "DOL", "NONE"):
+            add(Issue("motors", i, "starter", "error", "must be VFD, DOL or NONE"))
+        if (r["starter_loc"].upper() or "PANEL") not in ("PANEL", "FIELD"):
+            add(Issue("motors", i, "starter_loc", "error", "must be PANEL or FIELD"))
+        if prot == "MCP" and starter == "NONE":
+            add(Issue("motors", i, "protection", "warning",
+                      "an MCP has no overload protection; use a DOL starter or a VFD"))
+        if starter == "NONE" and r["drive_tag"]:
+            add(Issue("motors", i, "drive_tag", "warning",
+                      "starter is NONE, so this tag isn't used"))
+        for key in ("hp", "fla"):
+            if r[key] and not _is_number(r[key]):
+                add(Issue("motors", i, key, "warning", "doesn't look like a number"))
+        if not r["hp"]:
+            add(Issue("motors", i, "hp", "warning", "HP is blank"))
+        if not r["rating"]:
+            add(Issue("motors", i, "rating", "warning", "protection rating is blank"))
+
+    # I/O
+    points: dict[tuple, int] = {}
+    for i, r in enumerate(data["io"]):
+        if not r["tag"]:
+            add(Issue("io", i, "tag", "error", "tag is required"))
+        io_type = r["io_type"].upper()
+        if io_type not in ("DI", "DO"):
+            add(Issue("io", i, "io_type", "error", "must be DI or DO"))
+        else:
+            allowed = INPUT_DEVICES if io_type == "DI" else OUTPUT_DEVICES
+            if r["device"].upper() not in allowed:
+                add(Issue("io", i, "device", "error",
+                          f"for {io_type} use one of {', '.join(sorted(allowed))}"))
+        ok = True
+        for key in ("slot", "point"):
+            if not _is_int(r[key]):
+                add(Issue("io", i, key, "error", "must be a whole number"))
+                ok = False
+        if (r["location"].upper()) not in ("", "FIELD", "PANEL"):
+            add(Issue("io", i, "location", "error", "must be blank, FIELD or PANEL"))
+        if ok and io_type in ("DI", "DO"):
+            key = (io_type, int(r["slot"]), int(r["point"]))
+            if key in points:
+                add(Issue("io", i, "point", "error",
+                          f"slot {key[1]} point {key[2]} is also used on row {points[key] + 1}"))
+            else:
+                points[key] = i
+            if module_slots and key[1] not in module_slots:
+                add(Issue("io", i, "slot", "warning",
+                          f"slot {key[1]} has no module catalog number in Project"))
+        if not r["description"]:
+            add(Issue("io", i, "description", "warning", "description is blank"))
+    return issues
+
+
+def has_errors(issues: list[Issue]) -> bool:
+    return any(i.level == "error" for i in issues)
+
+
+# ---- Conversion to the drawing model ---------------------------------------
+
+def _disc_tag(value: str) -> str:
+    """disconnect column: blank/N = none, Y/YES/X = auto tag, anything else = the tag."""
+    v = value.strip()
+    if v.upper() in ("", "N", "NO", "0"):
+        return ""
+    if v.upper() in ("Y", "YES", "X", "1", "TRUE"):
+        return "AUTO"
+    return v
+
+
+def to_models(data: dict) -> tuple[Project, dict[int, str], list[IOPoint], list[Motor]]:
+    """Turn checked project data into model objects. Call validate() first."""
+    data = normalize(data)
+    p, t = data["project"], data["terminals"]
+    project = Project(
+        name=p["name"] or "UNTITLED", customer=p["customer"],
+        drawing_prefix=p["drawing_prefix"] or "E", drawn_by=p["drawn_by"],
+        date=p["date"] or date.today().isoformat(), platform=p["platform"] or "logix",
+        wire_format=p["wire_format"] or "{line}",
+        power_wire_format=p["power_wire_format"] or "{line}{phase}",
+        supply=p["supply"],
+        strip_inputs=t["inputs"], strip_outputs=t["outputs"], strip_power=t["power"],
+        terminal_numbering=t["numbering"] or "sequential",
+    )
+    modules = {int(m["slot"]): m["catalog"] for m in data["modules"] if _is_int(m["slot"])}
+    points = [IOPoint(
+        tag=r["tag"], description=r["description"].upper(), io_type=r["io_type"].upper(),
+        device=r["device"].upper(), slot=int(r["slot"]), point=int(r["point"]),
+        address=r["address"], strip=r["terminal_strip"], location=r["location"].upper(),
+    ) for r in data["io"]]
+    motors = []
+    for r in data["motors"]:
+        starter = r["starter"].upper() or ("VFD" if r["drive_tag"] else "NONE")
+        motors.append(Motor(
+            motor_tag=r["motor_tag"], description=r["description"].upper(),
+            hp=r["hp"], fla=r["fla"], volts=r["volts"] or "480",
+            drive_tag=r["drive_tag"] if starter != "NONE" else "", starter=starter,
+            drive_model=r["drive_model"], protection=r["protection"].upper() or "CB",
+            rating=r["rating"], wire_size=r["wire_size"], prot_tag=r["prot_tag"],
+            disc_tag=_disc_tag(r["disconnect"]), disc_rating=r["disc_rating"],
+            starter_loc=r["starter_loc"].upper() or "PANEL", strip=r["terminal_strip"],
+        ))
+    return project, modules, points, motors
+
+
+# ---- Build ---------------------------------------------------------------------
+
+@dataclass
+class BuildResult:
+    project: Project
+    sheets: list[tuple[int, str, Path]] = field(default_factory=list)   # (number, title, dxf)
+    reports: list[Path] = field(default_factory=list)
+    messages: list[str] = field(default_factory=list)
+
+
+def build(data: dict, out_dir: Path, dwg: bool = False) -> BuildResult:
+    """Generate every sheet and report. Raises ValueError if the data has errors."""
+    from .dxf_out import write_sheet
+    from .reports import (write_io_report, write_motor_schedule, write_project_json,
+                          write_terminal_report, write_wire_list, write_xref_report)
+    from .terminals import number_terminals
+    from .xref import build_xrefs
+
+    issues = validate(data)
+    if has_errors(issues):
+        raise ValueError("\n".join(i.text() for i in issues if i.level == "error"))
+    project, modules, points, motors = to_models(data)
+    if not points and not motors:
+        raise ValueError("nothing to draw: add motors or I/O points")
+    build_project(project, points, modules, motors)
+    xrefs, warnings = build_xrefs(project)
+    result = BuildResult(project)
+    result.messages += [i.text() for i in issues] + [f"WARNING {w}" for w in warnings]
+    result.messages += [f"WARNING {w}" for w in number_terminals(project)]
+    orphans = sorted({r.tag for r in xrefs if not r.parent})
+    if orphans:
+        result.messages.append("note: contacts with no coil/device on these drawings: "
+                               + ", ".join(orphans))
+
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # Clear old sheets for this prefix, so a shorter project leaves no stale ones.
+    for old in out_dir.glob(f"{project.drawing_prefix}-[0-9][0-9][0-9].d[xw][fg]"):
+        old.unlink()
+    for sheet in project.sheets:
+        path = write_sheet(project, sheet, out_dir)
+        result.sheets.append((sheet.number, sheet.title, path))
+        if dwg:
+            result.messages.append(_to_dwg(path))
+    for path in (write_wire_list(project, out_dir), write_io_report(project, out_dir),
+                 write_motor_schedule(project, out_dir), write_xref_report(xrefs, out_dir),
+                 write_terminal_report(project, out_dir), write_project_json(project, out_dir)):
+        if path:
+            result.reports.append(path)
+    return result
+
+
+def _to_dwg(dxf_path: Path) -> str:
+    try:
+        from ezdxf.addons import odafc
+        odafc.convert(str(dxf_path), str(dxf_path.with_suffix(".dwg")), version="R2018")
+        return f"saved {dxf_path.with_suffix('.dwg').name}"
+    except Exception as exc:  # converter not installed or failed
+        return f"DWG conversion skipped: {exc}"

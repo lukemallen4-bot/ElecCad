@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ElecCAD</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">ElecCAD</div>
+  <div class="projinfo">
+    <span id="projName">—</span>
+    <span id="projPath" class="muted"></span>
+    <span id="dirty" class="dirty" hidden>unsaved</span>
+  </div>
+  <div class="actions">
+    <button id="btnNew" title="Start an empty project">New</button>
+    <button id="btnOpen" title="Open a .eccad.json project file">Open…</button>
+    <button id="btnImport" title="Add rows from a motor or I/O list (.csv, .xlsx), or settings from project.toml">Import list…</button>
+    <button id="btnSave" class="primary" title="Save (Ctrl+S)">Save</button>
+    <button id="btnDownloadProj" title="Download the project file">Download</button>
+  </div>
+  <input type="file" id="fileOpen" accept=".json" hidden>
+  <input type="file" id="fileImport" accept=".csv,.txt,.tsv,.xlsx,.toml,.json" hidden>
+</header>
+
+<nav class="tabs">
+  <button data-tab="project" class="active">Project</button>
+  <button data-tab="motors">Motors <span class="count" id="cntMotors">0</span></button>
+  <button data-tab="io">I/O <span class="count" id="cntIo">0</span></button>
+  <button data-tab="sheets">Sheets</button>
+  <div class="status" id="status"></div>
+</nav>
+
+<main>
+  <!-- Project -->
+  <section id="tab-project" class="tab active">
+    <div class="cols">
+      <div class="card">
+        <h2>Title block &amp; drawing settings</h2>
+        <div id="projectForm" class="form"></div>
+      </div>
+      <div class="card">
+        <h2>Terminal strips</h2>
+        <div id="terminalForm" class="form"></div>
+        <h2 class="mt">PLC modules</h2>
+        <p class="hint">Catalog number shown on each card. One row per slot.</p>
+        <table class="grid small" id="modulesTable">
+          <thead><tr><th>Slot</th><th>Catalog no.</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <button id="addModule" class="small">+ Add module</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Motors / I/O tables share one layout -->
+  <section id="tab-motors" class="tab">
+    <div class="toolbar">
+      <button data-act="add" data-table="motors">+ Add row</button>
+      <button data-act="dup" data-table="motors">Duplicate</button>
+      <button data-act="del" data-table="motors">Delete selected</button>
+      <span class="hint">Click a cell and paste rows straight from Excel (Ctrl+V). Enter / ↑ ↓ move between rows.</span>
+    </div>
+    <div class="tablewrap"><table class="grid" id="motorsTable"></table></div>
+    <div class="issues" id="motorsIssues"></div>
+  </section>
+
+  <section id="tab-io" class="tab">
+    <div class="toolbar">
+      <button data-act="add" data-table="io">+ Add row</button>
+      <button data-act="dup" data-table="io">Duplicate</button>
+      <button data-act="del" data-table="io">Delete selected</button>
+      <span class="hint">Click a cell and paste rows straight from Excel (Ctrl+V). Device list follows the DI/DO type.</span>
+    </div>
+    <div class="tablewrap"><table class="grid" id="ioTable"></table></div>
+    <div class="issues" id="ioIssues"></div>
+  </section>
+
+  <!-- Sheets -->
+  <section id="tab-sheets" class="tab">
+    <div class="toolbar">
+      <button id="btnGenerate" class="primary">Generate sheets</button>
+      <button id="btnZip" disabled>Download all (.zip)</button>
+      <span class="hint" id="outDir"></span>
+    </div>
+    <div class="sheetsLayout">
+      <aside>
+        <div id="sheetList" class="sheetList"><p class="hint">Generate to see the sheets.</p></div>
+        <div id="reportList"></div>
+        <div id="messages" class="messages"></div>
+      </aside>
+      <div class="previewPane">
+        <div class="zoom">
+          <button data-zoom="fit" class="active">Fit</button>
+          <button data-zoom="1.5">150%</button>
+          <button data-zoom="2.5">250%</button>
+          <span id="previewTitle" class="muted"></span>
+        </div>
+        <div class="preview" id="preview"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="modal" id="modal" hidden>
+  <div class="modalBox">
+    <h3 id="modalTitle"></h3>
+    <p id="modalText"></p>
+    <input id="modalInput" hidden>
+    <div class="modalButtons" id="modalButtons"></div>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="/app.js"></script>
+</body>
+</html>

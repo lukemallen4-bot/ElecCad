@@ -5,3 +5,4 @@ __pycache__/
 *.dwl
 *.dwl2
 .venv/
+*_output/
