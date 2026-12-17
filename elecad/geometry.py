@@ -32,16 +32,22 @@ def _snap(v: float) -> float:
     return round(v / SNAP) * SNAP
 
 
+VBUS_BRANCH_SPACING = 2.0     # vertical bus: branches stacked down the sheet
+_ALONG_BRANCH = ("col_ref_y", "prot_y", "disc_y", "drive_y", "motor_y")
+
+
 @contextmanager
-def fitted(area: tuple[float, float, float, float] | None):
-    """Spread the layout over `area` for the duration of a build."""
+def fitted(area: tuple[float, float, float, float] | None, vertical_bus: bool = False):
+    """Spread the layout over `area` for the duration of a build. With a
+    vertical bus the motor branches run across the sheet, so they're stacked
+    closer and their length follows the sheet's width."""
     with _lock:
-        if not area:
+        if not area and not vertical_bus:
             yield
             return
         saved = dict(GEO), dict(PGEO), dict(MGEO)
         sx0, sy0, sx1, sy1 = SOURCE
-        tx0, ty0, tx1, ty1 = area
+        tx0, ty0, tx1, ty1 = area or SOURCE
         kx, ky = (tx1 - tx0) / (sx1 - sx0), (ty1 - ty0) / (sy1 - sy0)
         fx = lambda v: _snap(tx0 + (v - sx0) * kx)
         fy = lambda v: _snap(ty0 + (v - sy0) * ky)
@@ -66,6 +72,22 @@ def fitted(area: tuple[float, float, float, float] | None):
             for k in ("line_tap_y", "bus_y"):
                 top = MGEO[k][0]
                 MGEO[k] = tuple(round(fy(top) - (top - y), 4) for y in MGEO[k])
+            if vertical_bus:
+                # Positions along a branch become distances across the sheet (x);
+                # branches stack down it (y). power_layout.vbus_transform turns them.
+                orig = saved[1]
+                PGEO.update({k: orig[k] for k in orig if k not in _ALONG_BRANCH})
+                bus0 = orig["bus_y"][0]
+                # stretch the branch so the motor ends ~2 in from the right edge
+                along = max(1.0, (tx1 - tx0 - 2.75) / (bus0 - orig["motor_y"]))
+                for k in _ALONG_BRANCH:
+                    PGEO[k] = round(bus0 - _snap((bus0 - orig[k]) * along), 4)
+                PGEO["col_ref_y"] = orig["col_ref_y"]   # line numbers just outside the bus
+                PGEO["branch_spacing"] = _snap(VBUS_BRANCH_SPACING * ky)
+                first = PGEO["first_branch_x"]
+                PGEO["bus_left_x"] = first - 0.6
+                PGEO["bus_right_x"] = first + (PGEO["branches_per_sheet"] - 1) * \
+                    PGEO["branch_spacing"] + 0.9
             yield
         finally:
             GEO.clear(); GEO.update(saved[0])

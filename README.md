@@ -1,4 +1,4 @@
-# ElecCAD v0.19
+# ElecCAD v0.20
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -441,6 +441,18 @@ motor sheets run into the PLC/IO start, ElecCAD stops and says so. Both pages
 draw inside your own title block too, and its Location and Panel fields can
 be mapped (CUSTOMER_LOC and PANEL are matched automatically).
 
+## Vertical or horizontal bus
+
+Project tab, **Power bus**. *horizontal* (the default) runs L1-L3 across the
+top of each motor sheet with the branches hanging down. *vertical* runs
+L1-L3 down the left with each motor branch running across, as most
+schematics are drawn today. The power symbols (breaker, MCP, fuses,
+disconnect, VFD, starter, motor, terminals) then use their horizontal
+blocks (HCB1_EC3P, HDS1_EC3P, HDR1_EC, HMO1_EC3P, HT0EC_PWR ...), with the same connection points
+turned to the left/right, WD_MLRH as the ladder reference and WD_M's
+RUNGHORV set to H. Line numbers sit left of the bus, wire numbers above
+each wire. The main power sheet keeps its own layout for now.
+
 ## Main power sheet
 
 ![Main power sheet](docs/app_main_power.png)
@@ -535,6 +547,8 @@ preview; a drawing-area setting comes with the sheet sections in the plan.
   line or load side
 - [x] v0.19: Supply voltage / phase / Hz on the Main power tab (single-phase
   main sheets), panel FLA at the main disconnect
+- [x] v0.20: Vertical bus option for motor sheets (L1-L3 down the left,
+  branches across, horizontal power symbols)
 - [ ] Draw transformers, 120V control and safety circuits using your wire types
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically
 - [ ] Field device power/common terminals (+24V, 0V) and terminal strip layout sheets

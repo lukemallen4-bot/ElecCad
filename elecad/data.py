@@ -92,6 +92,9 @@ PROJECT_FIELDS = [
     _col("date", "Date", hint="blank = today"),
     _col("platform", "PLC platform", "select", ["logix", "siemens"], "logix",
          hint="sets auto-generated addresses"),
+    _col("power_bus", "Power bus", "select", ["horizontal", "vertical"], "horizontal",
+         hint="motor sheets: horizontal = L1-L3 across the top, branches down; "
+              "vertical = L1-L3 down the left, branches across"),
     _col("location", "Location", hint="city, state; on the title page"),
     _col("panel", "Panel", hint="e.g. CP-01"),
     _col("wire_format", "I/O wire number format", default="{line}", hint="{line} = line reference"),
@@ -522,7 +525,7 @@ def to_models(data: dict) -> tuple[Project, dict[int, str], list[IOPoint], list[
         wire_format=p["wire_format"] or "{line}",
         power_wire_format=p["power_wire_format"] or "{line}{phase}",
         supply=ML.supply_text({**ML.DEFAULTS, **{k: v for k, v in data["main_power"].items() if v}}),
-        location=p["location"], panel=p["panel"], notes=p["notes"],
+        location=p["location"], power_bus=p["power_bus"] or "horizontal", panel=p["panel"], notes=p["notes"],
         sections=dict(data["sections"]),
         main_power=dict(data["main_power"]),
         main_devices=[dict(d) for d in data["main_devices"]],
@@ -579,13 +582,15 @@ def build(data: dict, out_dir: Path, dwg: bool = False, pdf: str | None = None) 
         area = TB.area(tb)
     except Exception:          # a bad template is reported by validate()
         area = None
-    with fitted(area):
+    vertical = (data.get("project") or {}).get("power_bus") == "vertical"
+    with fitted(area, vertical):
         return _build(data, out_dir, dwg, pdf)
 
 
 def _build(data: dict, out_dir: Path, dwg: bool, pdf: str | None) -> BuildResult:
     from .dxf_out import write_sheet
     from .hotspots import sheet_hotspots
+    from .power_layout import vbus_transform
     from .reports import (write_io_report, write_motor_schedule, write_project_json,
                           write_terminal_report, write_wire_list, write_xref_report)
     from .terminals import number_terminals
@@ -620,7 +625,8 @@ def _build(data: dict, out_dir: Path, dwg: bool, pdf: str | None) -> BuildResult
         path = write_sheet(project, sheet, out_dir)
         result.sheets.append((sheet.number, sheet.title, path))
         try:
-            result.hotspots[sheet.number] = sheet_hotspots(sheet, path, row_of)
+            result.hotspots[sheet.number] = sheet_hotspots(sheet, path, row_of,
+                                                          vbus_transform(project))
         except Exception:     # click-to-edit is a convenience; never block a build
             result.hotspots[sheet.number] = []
         if dwg:

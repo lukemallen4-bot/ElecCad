@@ -459,13 +459,21 @@ TERMINAL_CONNECTIONS = {
 INVISIBLE = 1   # ATTDEF flag
 
 
-def _add_connections(blk, key: str) -> None:
-    for d, n, x, y, pin in CONNECTIONS.get(key, []):
+_H_DIRECTION = {2: 4, 8: 1, 4: 2, 1: 8}    # from above -> from the left, ...
+
+
+def _add_connections(blk, key: str, horizontal: bool = False) -> None:
+    def at(d, x, y):
+        return (_H_DIRECTION[d], *h_point(x, y)) if horizontal else (d, x, y)
+
+    for d0, n, x0, y0, pin in CONNECTIONS.get(key, []):
+        d, x, y = at(d0, x0, y0)
         blk.add_attdef(f"X{d}TERM{n:02d}", (x, y), text="",
                        dxfattribs={"height": 0.03, "flags": INVISIBLE})
         blk.add_attdef(f"TERM{n:02d}", (x, y), text=pin,
                        dxfattribs={"height": 0.03, "flags": INVISIBLE})
-    for d, n, x, y in TERMINAL_CONNECTIONS.get(key, []):
+    for d0, n, x0, y0 in TERMINAL_CONNECTIONS.get(key, []):
+        d, x, y = at(d0, x0, y0)
         blk.add_attdef(f"X{d}TERM{n:02d}", (x, y), text="",
                        dxfattribs={"height": 0.03, "flags": INVISIBLE})
 
@@ -480,13 +488,141 @@ def _invisible(blk, tag, default=""):
     blk.add_attdef(tag, (0, 0), text=default, dxfattribs={"height": 0.04, "flags": INVISIBLE})
 
 
-def ensure_block(doc, key: str, family: str = "") -> str:
+# ---- Horizontal versions of the power symbols ------------------------------
+# For a vertical bus the branches run across the sheet, so each power symbol
+# is needed lying on its side: line side on the left, load side on the right,
+# L1 on top. Rather than draw every symbol twice, the vertical drawing is
+# mirrored across the diagonal, (x, y) -> (-y, -x), and its text is kept
+# upright: labels that sat left of the symbol stack above it, labels under it
+# go to its right, and pin labels follow their pins.
+
+def h_point(x: float, y: float) -> tuple[float, float]:
+    return (-y, -x)
+
+
+# A text's alignment after the mirror (text that ran right now runs down ...).
+_H_ALIGN = {
+    TextEntityAlignment.MIDDLE_LEFT: TextEntityAlignment.TOP_CENTER,
+    TextEntityAlignment.MIDDLE_RIGHT: TextEntityAlignment.BOTTOM_CENTER,
+    TextEntityAlignment.TOP_CENTER: TextEntityAlignment.MIDDLE_LEFT,
+    TextEntityAlignment.BOTTOM_CENTER: TextEntityAlignment.MIDDLE_RIGHT,
+    TextEntityAlignment.MIDDLE_CENTER: TextEntityAlignment.MIDDLE_CENTER,
+    TextEntityAlignment.TOP_LEFT: TextEntityAlignment.TOP_LEFT,
+    TextEntityAlignment.BOTTOM_LEFT: TextEntityAlignment.TOP_RIGHT,
+    TextEntityAlignment.LEFT: TextEntityAlignment.TOP_RIGHT,
+    TextEntityAlignment.TOP_RIGHT: TextEntityAlignment.BOTTOM_LEFT,
+    TextEntityAlignment.BOTTOM_RIGHT: TextEntityAlignment.BOTTOM_RIGHT,
+}
+
+
+def h_align(align):
+    return _H_ALIGN.get(align, TextEntityAlignment.MIDDLE_CENTER)
+
+
+class _HText:
+    def __init__(self, owner, kind, text_or_tag, at, dxfattribs):
+        self.owner, self.kind, self.value, self.at = owner, kind, text_or_tag, at
+        self.attribs = dict(dxfattribs or {})
+        self.align = TextEntityAlignment.LEFT
+        owner.texts.append(self)
+
+    def set_placement(self, at, align=None):
+        self.at = (at[0], at[1])
+        if align is not None:
+            self.align = align
+        return self
+
+
+class _HBlock:
+    """Stands in for a block while a vertical symbol draws itself, writing
+    the mirrored geometry into the real (horizontal) block."""
+
+    def __init__(self, blk):
+        self.blk, self.texts = blk, []
+        self.xs, self.ys = [], []
+
+    def _pt(self, p):
+        q = h_point(p[0], p[1])
+        self.xs.append(q[0]); self.ys.append(q[1])
+        return q
+
+    def add_line(self, a, b, dxfattribs=None):
+        return self.blk.add_line(self._pt(a), self._pt(b), dxfattribs=dxfattribs)
+
+    def add_circle(self, c, r, dxfattribs=None):
+        q = self._pt(c)
+        self.xs += [q[0] - r, q[0] + r]; self.ys += [q[1] - r, q[1] + r]
+        return self.blk.add_circle(q, r, dxfattribs=dxfattribs)
+
+    def add_arc(self, c, r, start, end, dxfattribs=None):
+        # the mirror reverses direction, so the old end becomes the new start
+        return self.blk.add_arc(self._pt(c), r, -(90 + end), -(90 + start), dxfattribs=dxfattribs)
+
+    def add_lwpolyline(self, pts, close=False, dxfattribs=None):
+        return self.blk.add_lwpolyline([self._pt(p) for p in pts], close=close,
+                                       dxfattribs=dxfattribs)
+
+    def add_text(self, text, height=TXT_H, dxfattribs=None):
+        return _HText(self, "text", text, (0, 0), {**(dxfattribs or {}), "height": height})
+
+    def add_attdef(self, tag, insert=(0, 0), text="", dxfattribs=None):
+        t = _HText(self, "attdef", tag, (insert[0], insert[1]), dxfattribs)
+        t.attribs.setdefault("height", TXT_H)
+        t.default = text
+        return t
+
+    def finish(self):
+        top = max(self.ys, default=0.3)
+        right = max(self.xs, default=0.3)
+        above = [t for t in self.texts if t.at[0] <= -0.3]
+        beside = [t for t in self.texts if t.kind == "attdef" and t.at[0] > -0.3 and t.at[1] <= -0.35 and abs(t.at[0]) < 0.35]
+        for t in self.texts:
+            if t in above:
+                i = above.index(t)
+                at, align = (0.0, top + 0.06 + (len(above) - 1 - i) * 0.12), TextEntityAlignment.BOTTOM_CENTER
+            elif t in beside:
+                i = beside.index(t)
+                at, align = (right + 0.1, 0.05 - i * 0.12), TextEntityAlignment.MIDDLE_LEFT
+            elif t.align == TextEntityAlignment.MIDDLE_CENTER:
+                at, align = t.at, t.align       # names inside a box keep their stack
+            else:
+                at, align = h_point(*t.at), h_align(t.align)
+            if t.kind == "text":
+                e = self.blk.add_text(t.value, height=t.attribs.pop("height"), dxfattribs=t.attribs)
+            else:
+                e = self.blk.add_attdef(t.value, at, text=getattr(t, "default", ""),
+                                        dxfattribs=t.attribs)
+            e.set_placement(at, align=align)
+
+
+def h_name(name: str) -> str:
+    """Block name of the horizontal version: VCB1_EC3P -> HCB1_EC3P."""
+    if name.startswith("VT0"):          # HT0EC is the ladder terminal already
+        return "H" + name[1:] + "_PWR"
+    if name.startswith("V"):
+        return "H" + name[1:]
+    return name + "_H"
+
+
+def ensure_block(doc, key: str, family: str = "", horizontal: bool = False) -> str:
     """Define the block for a symbol (once per drawing) and return its ACADE name.
 
     Contacts and coils are defined per family (HCR21_EC, HMS21_EC ...), so the
-    same drawing function can produce several blocks.
+    same drawing function can produce several blocks. horizontal: the power
+    symbol lying on its side, for branches that run across the sheet.
     """
     name = ace.block_name(key, family)
+    if horizontal and key in POWER_SYMBOLS:
+        name = h_name(name)
+        if name in doc.blocks:
+            return name
+        blk = doc.blocks.new(name)
+        proxy = _HBlock(blk)
+        POWER_SYMBOLS[key](proxy)
+        proxy.finish()
+        _add_connections(blk, key, horizontal=True)
+        _ace_attributes(blk, key, family or ace.family_for(key, ""))
+        return name
     if name in doc.blocks:
         return name
     blk = doc.blocks.new(name)

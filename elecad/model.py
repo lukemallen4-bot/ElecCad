@@ -144,6 +144,7 @@ class Project:
     wire_format: str = "{line}"     # wire number format; {line} = line reference
     power_wire_format: str = "{line}{phase}"   # e.g. 102L1, 102T1
     supply: str = "480VAC 3PH 60HZ"
+    power_bus: str = "horizontal"   # motor sheets: "horizontal" bus (branches down) or "vertical"
     location: str = ""              # e.g. CITY, ST
     panel: str = ""                 # e.g. CP-01
     notes: str = ""                 # general notes for the title page, one per line

@@ -42,6 +42,21 @@ PGEO = {
     "term_half": 0.035,         # half height of a power terminal
 }
 
+def vbus_transform(project: Project):
+    """For a vertical bus: maps the branch layout (bus across the top, branches
+    down) onto the sheet with the bus down the left and branches across.
+    (x, y) -> (x0 + bus_y - y, y0 - (x - first_branch_x)): a mirror, so L1
+    stays on the outside (leftmost bus line, top line of each branch).
+    None for the usual horizontal bus."""
+    if getattr(project, "power_bus", "horizontal") != "vertical":
+        return None
+    from .cover import area_for
+    ax0, _, _, ay1 = area_for(project)
+    x0, y0 = ax0 + 0.75, ay1 - 0.95
+    bus0, first = PGEO["bus_y"][0], PGEO["first_branch_x"]
+    return lambda x, y: (x0 + (bus0 - y), y0 - (x - first))
+
+
 PHASES_IN = ("L1", "L2", "L3")
 PHASES_OUT = ("T1", "T2", "T3")
 

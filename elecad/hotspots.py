@@ -54,8 +54,11 @@ def _read(dxf_path: Path):
     return out, paper_size(doc)
 
 
-def sheet_hotspots(sheet: Sheet, dxf_path: Path, row_of: dict[int, int]) -> list[dict]:
-    """row_of maps id(model object) -> its row in the motors or I/O table."""
+def sheet_hotspots(sheet: Sheet, dxf_path: Path, row_of: dict[int, int],
+                   turn=None) -> list[dict]:
+    """row_of maps id(model object) -> its row in the motors or I/O table.
+    turn: power_layout.vbus_transform for a vertical bus (branches across)."""
+    T = turn or (lambda x, y: (x, y))
     spots: list[dict] = []
     ext, paper = _read(dxf_path)
     if sheet.kind == "power":
@@ -68,9 +71,10 @@ def sheet_hotspots(sheet: Sheet, dxf_path: Path, row_of: dict[int, int]) -> list
                 continue
             spots.append({"table": "motors", "row": row, "field": "motor_tag",
                           "tag": b.motor.motor_tag,
-                          **_box(b.x - half, bottom, b.x + half, y0, paper=paper)})
+                          **_box(*T(b.x - half, bottom), *T(b.x + half, y0), paper=paper)})
             for s in b.symbols:
-                e = ext.get((round(s.x, 3), round(s.y, 3)))
+                x, y = T(s.x, s.y)
+                e = ext.get((round(x, 3), round(y, 3)))
                 if not e:
                     continue
                 spots.append({"table": "motors", "row": row,
