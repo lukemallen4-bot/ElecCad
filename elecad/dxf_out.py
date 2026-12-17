@@ -366,6 +366,10 @@ def _set_wire_layers(msp, extra=()) -> None:
 
 def write_sheet(project: Project, sheet: Sheet, out_dir: Path) -> Path:
     doc = _new_doc(project)
+    # The sheet size, for previews, PDFs and AutoCAD's drawing limits.
+    w, h = TB.paper(project.title_block)
+    doc.modelspace().reset_limits((0, 0), (w, h))
+    doc.header.custom_vars.append("ELECCAD_PAPER", f"{w:g}x{h:g}")
     msp = doc.modelspace()
     _draw_title(msp, project, sheet, len(project.sheets))
     _draw_wd_m(msp, project, sheet)

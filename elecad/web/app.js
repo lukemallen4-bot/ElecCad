@@ -949,7 +949,7 @@ async function printSheetsOnline() {
       html, body { margin: 0; padding: 0; background: #fff; }
       .pg { width: 17in; height: 11in; break-after: page; page-break-after: always; overflow: hidden; }
       .pg:last-child { break-after: auto; page-break-after: auto; }
-      .pg img { display: block; width: 17in; height: 11in; }
+      .pg img { display: block; width: 17in; height: 11in; object-fit: contain; }
     </style></head><body>${pages.map((u) => `<div class="pg"><img src="${u}"></div>`).join("")}</body></html>`);
     doc.close();
     await Promise.all([...doc.images].map((img) => img.decode().catch(() => {})));
@@ -1020,6 +1020,7 @@ function showSheetOnline(n) {
 function showPreviewImage(n, url) {
   const pv = $("#preview");
   pv.innerHTML = `<div class="sheetWrap"><img alt="sheet ${n}" src="${url}"><div class="hotspots"></div></div>`;
+  $("img", pv).addEventListener("load", applyZoom);      // the sheet's own shape, once known
   const layer = $(".hotspots", pv);
   const spots = S.sheets.find((x) => x.number === n)?.hotspots || [];
   $("#clickHint").hidden = !spots.length;
@@ -1059,7 +1060,9 @@ function applyZoom() {
   if (!wrap) return zoomButtons();
   if (S.zoom === "fit") {
     // largest 17:11 box that fits the pane, so the boxes sit on the drawing
-    const w = Math.min(pv.clientWidth, pv.clientHeight * 17 / 11);
+    const img = $("img", wrap);
+    const ratio = img?.naturalWidth && img?.naturalHeight ? img.naturalWidth / img.naturalHeight : 17 / 11;
+    const w = Math.min(pv.clientWidth, pv.clientHeight * ratio);
     wrap.style.width = w + "px";
   } else {
     wrap.style.width = pv.clientWidth * +S.zoom + "px";
@@ -1080,7 +1083,7 @@ async function init() {
     $("#btnDownloadProj").hidden = true;
     $("#dirty").textContent = "changes not downloaded";
     $("#btnPdf").textContent = "Print / Save PDF";
-    $("#btnPdf").title = "Opens the print window with every sheet at 11x17, true scale. Choose Save as PDF.";
+    $("#btnPdf").title = "Opens the print window with every sheet on 11x17 (true scale, or fitted for a bigger title block). Choose Save as PDF.";
     document.title = "ElecCAD online";
     try {
       await window.ElecEngine.ready;

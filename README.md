@@ -1,4 +1,4 @@
-# ElecCAD v0.15
+# ElecCAD v0.16
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -422,20 +422,28 @@ WBLOCK the title block block to a DXF. DWG files can't be read; the app says so.
 - **Fields:** every attribute in it (ATTDEF, or the attributes of an inserted
   title block) becomes a field. Common tags are matched automatically: PROJECT,
   CUSTOMER / CLIENT, DWGNO / DWG_NO, SHEET / SHT, OF / SHEETS, DATE, DRAWN_BY,
-  TITLE / DESCRIPTION (sheet title). Change any of them in the table: project
+  TITLE / DESCRIPTION / DESCRIPTION_1 (sheet title), DRAWING_SET (drawing
+  number), DATE_DB (date). Change any of them in the table: project
   name, customer, drawing number, sheet title, date, drawn by, sheet number,
   total sheets, "n OF m", power supply, fixed text (e.g. a revision letter), or
   leave as drawn.
 - **Size:** drawn in mm (or clearly too big for inches) is converted to inches.
-  It's centred on the 17 x 11 sheet, and scaled down with a warning if it's
-  bigger than that. A full-paper border and an inset border both line up.
+  One that fits 17 x 11 is centred on a 17 x 11 sheet. A bigger one (e.g.
+  29.7 x 18.9 in) keeps its real size: the DXF workspace is the title block's
+  size, so ACE symbols stay 1:1. The schematic spreads out to fill the area
+  inside the border and above the title strip (found automatically); symbols
+  and text stay true size. PDFs and previews scale the whole sheet to fit
+  11 x 17 paper.
+- **AutoCAD Electrical settings:** a template saved from an ACE drawing often
+  includes its WD_M block. ElecCAD leaves that out (each sheet gets its own
+  WD_M) and doesn't list its settings as fields.
 - **Storage:** the DXF goes inside the project file, compressed, so the project
   is still one file. `project.json` lists the field mapping but not the DXF.
 - **Use the built-in title block** switches back.
 
-The drawing area doesn't move yet, so a tall title strip or a strip down the
-right side can overlap the rails or bus. Check the preview; a drawing-area
-setting comes with the sheet sections in the plan.
+On a 17 x 11 title block the drawing area doesn't move yet, so a tall title
+strip or a strip down the right side can overlap the rails or bus. Check the
+preview; a drawing-area setting comes with the sheet sections in the plan.
 
 ## Roadmap
 
@@ -459,6 +467,8 @@ setting comes with the sheet sections in the plan.
   color and AWG in the wire list; motor wire size sets its branch gauge
 - [x] v0.14: Your own wire types (name, color, AWG), assignable per motor or I/O row
 - [x] v0.15: Your own title block uploaded as a DXF, fields filled on every sheet
+- [x] v0.16: Big title blocks at full size (workspace at the title block's size,
+  layout spread to fill it, devices 1:1), PDF and previews fitted to 11x17
 - [ ] Draw transformers, 120V control and safety circuits using your wire types
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically
 - [ ] Field device power/common terminals (+24V, 0V) and terminal strip layout sheets

@@ -450,7 +450,20 @@ def build(data: dict, out_dir: Path, dwg: bool = False, pdf: str | None = None) 
     """Generate every sheet and report. Raises ValueError if the data has errors.
 
     pdf: None (no PDF), "bw" (black and white) or "color" - one PDF of all sheets.
+    A title block bigger than 11x17 spreads the layout over its drawing area.
     """
+    from .geometry import fitted
+
+    tb = data.get("title_block") or {}
+    try:
+        area = TB.area(tb)
+    except Exception:          # a bad template is reported by validate()
+        area = None
+    with fitted(area):
+        return _build(data, out_dir, dwg, pdf)
+
+
+def _build(data: dict, out_dir: Path, dwg: bool, pdf: str | None) -> BuildResult:
     from .dxf_out import write_sheet
     from .hotspots import sheet_hotspots
     from .reports import (write_io_report, write_motor_schedule, write_project_json,

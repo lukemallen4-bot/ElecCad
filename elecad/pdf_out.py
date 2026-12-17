@@ -36,6 +36,9 @@ def _page(dxf_path: Path, color: bool, size_in: tuple[float, float]) -> bytes:
     from ezdxf.addons.drawing import pymupdf as pm
     from ezdxf.addons.drawing.config import BackgroundPolicy, ColorPolicy, Configuration
 
+    from ezdxf.math import BoundingBox2d
+    from .render import page_fit, paper_size
+
     doc = ezdxf.readfile(dxf_path)
     backend = pm.PyMuPdfBackend()
     cfg = Configuration(background_policy=BackgroundPolicy.WHITE,
@@ -43,8 +46,12 @@ def _page(dxf_path: Path, color: bool, size_in: tuple[float, float]) -> bytes:
     Frontend(RenderContext(doc), backend, config=cfg).draw_layout(doc.modelspace())
     page = layout.Page(size_in[0], size_in[1], layout.Units.inch,
                        margins=layout.Margins.all(0))
-    # Drawings are in inches and the page works in mm: 25.4 = true 1:1.
-    return backend.get_pdf_bytes(page, settings=layout.Settings(fit_page=False, scale=25.4))
+    # Drawings are in inches and the page works in mm: 25.4 = true 1:1. A sheet
+    # bigger than the page (your own larger title block) is scaled to fit, centred.
+    paper = paper_size(doc)
+    k = page_fit(paper)[2]
+    return backend.get_pdf_bytes(page, settings=layout.Settings(fit_page=False, scale=25.4 * k),
+                                 render_box=BoundingBox2d([(0, 0), paper]))
 
 
 def write_pdf(dxf_paths: list[Path], out_path: Path, color: bool = False,
