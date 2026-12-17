@@ -91,7 +91,7 @@ table.grid.small td input { padding: 5px 6px; }
 .issues .warning::before { content: "●  "; color: var(--warn); }
 
 /* Sheets tab */
-.sheetsLayout { flex: 1; min-height: 0; display: grid; grid-template-columns: 270px 1fr; gap: 12px; }
+.sheetsLayout { flex: 1; min-height: 0; display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 12px; }
 aside { overflow: auto; display: flex; flex-direction: column; gap: 12px; }
 .sheetList button { display: block; width: 100%; text-align: left; margin-bottom: 4px; }
 .sheetList button.active { border-color: var(--accent); background: #24344f; }
@@ -101,8 +101,8 @@ aside { overflow: auto; display: flex; flex-direction: column; gap: 12px; }
 .messages div { font-size: 12px; padding: 2px 0; color: var(--muted); }
 .messages .error { color: var(--error); }
 .messages .warning { color: var(--warn); }
-.previewPane { display: flex; flex-direction: column; min-height: 0; gap: 6px; }
-.zoom { display: flex; gap: 4px; align-items: center; }
+.previewPane { display: flex; flex-direction: column; min-height: 0; min-width: 0; gap: 6px; }
+.zoom { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; flex: none; }
 .zoom button.active { border-color: var(--accent); }
 .zoom span { margin-left: 10px; }
 .preview { flex: 1; overflow: auto; background: #000; border: 1px solid var(--line); border-radius: 6px; }
