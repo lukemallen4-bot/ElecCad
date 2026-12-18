@@ -56,7 +56,7 @@ def main(argv=None) -> None:
     ap.add_argument("--out", type=Path, default=Path("output"))
     ap.add_argument("--save", type=Path, help="also save everything as one project file")
     ap.add_argument("--pdf", action="store_true",
-                    help="also make one PDF of all sheets, black and white (needs pymupdf)")
+                    help="also make one PDF of all sheets, black and white")
     ap.add_argument("--pdf-color", action="store_true", help="same, in color")
     ap.add_argument("--dwg", action="store_true",
                     help="also save DWG (needs the free ODA File Converter)")

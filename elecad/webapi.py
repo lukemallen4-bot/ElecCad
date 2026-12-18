@@ -121,3 +121,33 @@ def zip_bytes() -> bytes:
 
 def zip_name() -> str:
     return f"{_last.project.drawing_prefix}_sheets.zip" if _last else "sheets.zip"
+
+
+
+# The PDF is made one sheet at a time so the page can show progress:
+# pdf_start(color) -> number of pages, pdf_page(i) for each, then pdf_finish().
+_pdf: dict = {}
+
+
+def pdf_start(color: bool = False) -> int:
+    if not _last:
+        raise ValueError("generate first")
+    from .pdf_writer import PdfDocument
+    _pdf.clear()
+    _pdf.update(doc=PdfDocument(title=pdf_name()[:-4]), color=bool(color))
+    return len(_last.sheets)
+
+
+def pdf_page(index: int) -> None:
+    from .pdf_out import _add_page
+    _add_page(_pdf["doc"], _last.sheets[int(index)][2], _pdf["color"], (17.0, 11.0))
+
+
+def pdf_finish() -> bytes:
+    data = _pdf["doc"].tobytes()
+    _pdf.clear()
+    return data
+
+
+def pdf_name() -> str:
+    return f"{_last.project.drawing_prefix}_sheets.pdf" if _last else "sheets.pdf"

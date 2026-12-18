@@ -1,4 +1,3 @@
 ezdxf>=1.4
 pillow          # needed by ezdxf's drawing add-on (sheet previews and PDF)
-pymupdf         # PDF drawing sets
 # optional: openpyxl  (import .xlsx lists)

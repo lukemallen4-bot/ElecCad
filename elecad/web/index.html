@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>ElecCAD</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#25272b">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -282,6 +283,9 @@
       </aside>
       <div class="previewPane">
         <div class="zoom">
+          <button id="prevSheet" class="step" title="Previous sheet" disabled>&lsaquo;</button>
+          <select id="sheetPick" class="inline sheetPick" title="Sheet"></select>
+          <button id="nextSheet" class="step" title="Next sheet" disabled>&rsaquo;</button>
           <span class="hint clickHint" id="clickHint" hidden>Click a device to edit its row</span>
           <button data-zoom="fit" class="active">Fit</button>
           <button data-zoom="1.5">150%</button>

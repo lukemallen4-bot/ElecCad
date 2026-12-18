@@ -1,4 +1,4 @@
-# ElecCAD v0.30
+# ElecCAD v0.31
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -27,8 +27,17 @@ checks, sheets and reports.
   tab doesn't lose work.
 - **Output:** sheets and reports download from the Sheets tab, one at a time
   or as a zip.
-- **PDF:** **Print / Save PDF** opens the print window with every sheet at
-  11x17, true scale. Choose *Save as PDF*, paper *11x17 / Tabloid*, scale 100%.
+- **PDF:** **Download PDF** makes one PDF of every sheet at 11x17, true scale,
+  right in the browser (no print window). On a phone or tablet you can share it
+  straight to Files, Drive or email.
+- **Phones and tablets:** the tabs scroll, settings stack in one column, the
+  tables keep the row number in view as they scroll sideways, and buttons and
+  cells are sized for a finger. Drag a row by its ⋮⋮ handle to reorder it. On the
+  Sheets tab, pinch to zoom, drag to pan, step through sheets with ‹ › or the
+  sheet list, and tap a device to edit its row. Entering a big job is still
+  easiest on a computer; checking and small edits work fine on a phone.
+
+  ![Phone: Motors tab](docs/mobile_phone_motors.png) ![Tablet: Sheets tab](docs/mobile_tablet_sheets.png)
 - **Try it:** **Example** opens a finished sample project (6 motors, 23 I/O
   points) and generates its sheets, so there's something to look at straight away.
 
@@ -46,9 +55,10 @@ python -m elecad.app examples/sample_project.eccad.json
 ```
 On Windows you can double-click `eleccad.bat`, or drag a project file onto it.
 It opens in your browser and runs only on your computer (127.0.0.1). It needs
-Python, ezdxf, Pillow and PyMuPDF (`pip install -r requirements.txt`). Without
-Pillow there are no sheet previews, and without PyMuPDF no PDFs. Everything
-else still works, and the app tells you what to install.
+Python, ezdxf and Pillow (`pip install -r requirements.txt`). Without Pillow
+there are no sheet previews or PDFs. Everything else still works, and the app
+tells you what to install. PDFs use ElecCAD's own PDF writer, so PyMuPDF is no
+longer needed.
 
 ![Motor table with checks](docs/app_motors.png)
 ![Generated sheets](docs/app_sheets.png)
@@ -359,7 +369,9 @@ CSV --> cli.py --> layout.py --> model.py --> dxf_out.py --> .dxf
 - **data.py**: the input side: column definitions (the app builds its tables
   from these), the `.eccad.json` project format, CSV/XLSX import, all input
   checks, and the one `build()` that the command line and the app both call.
-- **pdf_out.py**: the PDF drawing set (ezdxf drawing add-on + PyMuPDF).
+- **pdf_out.py**: the PDF drawing set (ezdxf drawing add-on + pdf_writer.py).
+- **pdf_writer.py**: a small pure-Python vector PDF writer for ezdxf's drawing add-on
+  (lines, curves, filled text outlines, images). Same output locally and in the browser.
 - **render.py**: draws a sheet as SVG, for previews and for printing.
 - **webapi.py** + **web/browser.js**: the online version. Pyodide (Python
   compiled for the browser) runs the same `data.py` / `render.py` code in the
@@ -842,6 +854,12 @@ preview; a drawing-area setting comes with the sheet sections in the plan.
   with a **PLC rack layout** ladder: controller (PLC_CPU block, TAG1/CAT/DESC1/DESC2) and
   every card in slot order with its catalog no., points and the sheets its I/O is on. No
   card or I/O row may use the controller's slot. Title page lists the controller
+- [x] v0.31: Phones and tablets: responsive layout (scrolling tabs, one-column settings,
+  sticky row numbers, finger-sized controls), touch drag to reorder rows, pinch-zoom sheet
+  viewer with ‹ › and a sheet picker, and a real **Download PDF** online (ElecCAD's own PDF
+  writer, replaces the print window; share sheet on phones). The local app and `--pdf` use
+  the same writer, so PyMuPDF (AGPL) is no longer needed, and PDF pages now line up exactly
+  with the previews
 - [ ] Auto-size the motor branches themselves (protection and wire on the motor sheets)
 - [ ] 120VAC control circuits (E-stop strings, contactor coils) and safety at sheet 50
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically

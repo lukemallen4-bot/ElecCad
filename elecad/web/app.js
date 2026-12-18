@@ -20,6 +20,8 @@ const S = {
 
 // ---------- server (local app) or in-browser engine (online) ------------------
 const ONLINE = !!window.ELECCAD_ONLINE;
+// a phone or tablet: a finger is the main pointer
+const TOUCH = window.matchMedia?.("(pointer: coarse)").matches || navigator.maxTouchPoints > 1;
 const AUTOSAVE_KEY = "eleccad.autosave";
 
 async function api(path, body) {
@@ -143,6 +145,9 @@ function updateHeader() {
 function showTab(name) {
   $$(".tabs button[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   $$(".tab").forEach((t) => t.classList.toggle("active", t.id === "tab-" + name));
+  // on a narrow screen the tab bar scrolls: keep the open tab in view
+  $(`.tabs button[data-tab="${name}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (name === "sheets") applyZoom();
 }
 
 // ---------- project tab -------------------------------------------------------
@@ -724,6 +729,49 @@ function bindTable(table) {
   });
   el.addEventListener("dragend", () => { drag = null; clearMarks(); });
 
+  // Touch and pen: browsers don't start a drag from a finger, so follow the
+  // pointer from the handle and mark the row under it (same rules as above).
+  el.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse") return;
+    const h = e.target.closest && e.target.closest(".drag");
+    if (!h) return;
+    e.preventDefault();
+    const r = rowOf(h.closest("tr"));
+    const sel = selectedRows(table);
+    const rows = sel.includes(r) ? sel : [r];
+    rows.forEach((i) => $(`tbody tr:nth-child(${i + 1})`, el)?.classList.add("dragging"));
+    let target = null;
+    const wrap = el.closest(".tablewrap");
+    const move = (ev) => {
+      // scroll the table when the finger nears its top or bottom edge
+      if (wrap) {
+        const b = wrap.getBoundingClientRect();
+        if (ev.clientY < b.top + 30) wrap.scrollTop -= 12;
+        else if (ev.clientY > b.bottom - 30) wrap.scrollTop += 12;
+      }
+      $$("tr.dropAbove, tr.dropBelow", el).forEach((x) => x.classList.remove("dropAbove", "dropBelow"));
+      const tr = document.elementFromPoint(ev.clientX, ev.clientY)?.closest("tbody tr");
+      target = tr && el.contains(tr) && tr.querySelector("[data-sel]") ? tr : null;
+      if (!target) return;
+      const box = target.getBoundingClientRect();
+      target.classList.add(ev.clientY > box.top + box.height / 2 ? "dropBelow" : "dropAbove");
+    };
+    const up = (ev) => {
+      h.removeEventListener("pointermove", move);
+      h.removeEventListener("pointerup", up);
+      h.removeEventListener("pointercancel", up);
+      if (ev.type === "pointerup" && target) {
+        const at = rowOf(target) + (target.classList.contains("dropBelow") ? 1 : 0);
+        clearMarks();
+        moveRows(table, rows, at);
+      } else clearMarks();
+    };
+    h.setPointerCapture(e.pointerId);
+    h.addEventListener("pointermove", move);
+    h.addEventListener("pointerup", up);
+    h.addEventListener("pointercancel", up);
+  });
+
   el.addEventListener("keydown", (e) => {
     const t = e.target;
     if (t.dataset.c === undefined) return;
@@ -1141,6 +1189,8 @@ function renderSheets(out, error = null) {
     return;
   }
   S.sheets = out.sheets;
+  $("#sheetPick").innerHTML = out.sheets.map((s) =>
+    `<option value="${s.number}">${s.file.replace(".dxf", "")} · ${s.title}</option>`).join("");
   for (const s of out.sheets) {
     const b = document.createElement("button");
     b.dataset.sheet = s.number;
@@ -1203,44 +1253,48 @@ function fileLink(name) {
   return a;
 }
 
-// Online PDF: draw every sheet at 11x17, true scale, and open the browser's
-// print dialog, where "Save as PDF" makes the file. No extra software needed.
+// Online PDF: ElecCAD's own PDF writer runs in this browser (pdf_writer.py), one
+// sheet at a time so the button can show progress, and the file downloads like
+// any other. Works on phones and tablets too, with no print window.
 async function printSheetsOnline() {
+  const E = window.ElecEngine;
   const color = $("#pdfColor").value === "1";
   const btn = $("#btnPdf");
+  const tick = () => new Promise((r) => setTimeout(r, 0));   // let the button repaint
   btn.disabled = true;
-  btn.textContent = "Preparing…";
-  await new Promise((r) => setTimeout(r, 20));
   try {
-    const pages = S.sheets.map((s) =>
-      URL.createObjectURL(new Blob([window.ElecEngine.call("preview", s.number, color ? "print_color" : "print_bw")],
-                                   { type: "image/svg+xml" })));
-    const frame = document.createElement("iframe");
-    frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
-    document.body.append(frame);
-    const doc = frame.contentDocument;
-    const title = `${S.data.project.drawing_prefix || "E"}_sheets`;
-    doc.open();
-    doc.write(`<!DOCTYPE html><html><head><title>${title}</title><style>
-      @page { size: 17in 11in; margin: 0; }
-      html, body { margin: 0; padding: 0; background: #fff; }
-      .pg { width: 17in; height: 11in; break-after: page; page-break-after: always; overflow: hidden; }
-      .pg:last-child { break-after: auto; page-break-after: auto; }
-      .pg img { display: block; width: 17in; height: 11in; object-fit: contain; }
-    </style></head><body>${pages.map((u) => `<div class="pg"><img src="${u}"></div>`).join("")}</body></html>`);
-    doc.close();
-    await Promise.all([...doc.images].map((img) => img.decode().catch(() => {})));
-    toast('In the print window choose "Save as PDF", paper 11x17 (Tabloid), scale 100%');
-    frame.contentWindow.focus();
-    frame.contentWindow.print();
-    window.focus();              // give the keyboard back to the page (Ctrl+S etc.)
-    setTimeout(() => { frame.remove(); pages.forEach(URL.revokeObjectURL); }, 60000);
+    const n = E.call("pdf_start", color);
+    for (let i = 0; i < n; i++) {
+      btn.textContent = `Making PDF ${i + 1}/${n}…`;
+      await tick();
+      E.call("pdf_page", i);
+    }
+    const name = E.call("pdf_name");
+    await deliverFile(E.bytes("pdf_finish"), name, "application/pdf");
   } catch (e) {
-    toast("Couldn't prepare the PDF: " + e.message, true);
+    toast("Couldn't make the PDF: " + e.message, true);
   } finally {
     btn.disabled = false;
-    btn.textContent = "Print / Save PDF";
+    btn.textContent = "Download PDF";
   }
+}
+
+// Save a file made in the browser. Phones and tablets get the share sheet when
+// they have one (Save to Files, Drive, email...), everything else a download.
+async function deliverFile(bytes, name, type) {
+  const file = typeof File === "function" ? new File([bytes], name, { type }) : null;
+  if (TOUCH && file && navigator.canShare?.({ files: [file] })) {
+    const ok = await modal("File ready", `${name} (${(bytes.length / 1e6).toFixed(1)} MB). ` +
+      "Share it to save it to Files, Drive or email, or download it.",
+      [{ label: "Download", value: "dl" }, { label: "Share…", value: "share", primary: true }]);
+    if (ok === "share") {
+      try { await navigator.share({ files: [file], title: name }); return; }
+      catch (e) { if (e.name === "AbortError") return; }
+    }
+    if (!ok) return;
+  }
+  downloadBytes(bytes, name, type);
+  toast("Downloaded " + name);
 }
 
 function addMessage(box, text) {
@@ -1255,6 +1309,10 @@ function showSheet(n) {
   if (n === undefined) return;
   S.current = n;
   $$("#sheetList button").forEach((b) => b.classList.toggle("active", +b.dataset.sheet === n));
+  $("#sheetPick").value = String(n);
+  const i = S.sheets.findIndex((x) => x.number === n);
+  $("#prevSheet").disabled = i <= 0;
+  $("#nextSheet").disabled = i < 0 || i >= S.sheets.length - 1;
   const s = S.sheets.find((x) => x.number === n);
   $("#previewTitle").textContent = s ? `${s.file} · ${s.title}` : "";
   if (ONLINE) return showSheetOnline(n);
@@ -1349,8 +1407,68 @@ function applyZoom() {
   zoomButtons();
 }
 
+// Pinch to zoom on a phone or tablet (and Ctrl+wheel / trackpad pinch on a
+// computer). The point between the fingers stays put; one finger scrolls.
+function bindPinchZoom() {
+  const pv = $("#preview");
+  const fitWidth = () => {
+    const img = $(".sheetWrap img", pv);
+    const ratio = img?.naturalWidth && img?.naturalHeight ? img.naturalWidth / img.naturalHeight : 17 / 11;
+    return Math.min(pv.clientWidth, pv.clientHeight * ratio);
+  };
+  // set the sheet's width, keeping the drawing point under (mx, my) in place
+  const zoomTo = (width, mx, my) => {
+    const wrap = $(".sheetWrap", pv);
+    if (!wrap) return;
+    const fit = fitWidth();
+    width = Math.max(fit, Math.min(width, pv.clientWidth * 8));
+    const box = wrap.getBoundingClientRect();
+    const fx = (mx - box.left) / box.width, fy = (my - box.top) / box.height;
+    if (width <= fit * 1.02) { S.zoom = "fit"; applyZoom(); return; }
+    S.zoom = String(width / pv.clientWidth);
+    applyZoom();
+    const nb = wrap.getBoundingClientRect();
+    pv.scrollLeft += nb.left + fx * nb.width - mx;
+    pv.scrollTop += nb.top + fy * nb.height - my;
+  };
+  let pinch = null;
+  const two = (e) => {
+    const [a, b] = e.touches;
+    return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+             x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
+  };
+  pv.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 2 || !$(".sheetWrap", pv)) return;
+    const t = two(e);
+    pinch = { d0: t.d, w0: $(".sheetWrap", pv).getBoundingClientRect().width, x: t.x, y: t.y };
+  }, { passive: true });
+  pv.addEventListener("touchmove", (e) => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();                    // no page zoom: zoom the sheet instead
+    const t = two(e);
+    pv.scrollLeft -= t.x - pinch.x;        // two-finger pan while pinching
+    pv.scrollTop -= t.y - pinch.y;
+    pinch.x = t.x; pinch.y = t.y;
+    zoomTo(pinch.w0 * t.d / pinch.d0, t.x, t.y);
+  }, { passive: false });
+  pv.addEventListener("touchend", (e) => { if (e.touches.length < 2) pinch = null; });
+  pv.addEventListener("wheel", (e) => {
+    if (!e.ctrlKey || !$(".sheetWrap", pv)) return;
+    e.preventDefault();
+    const w = $(".sheetWrap", pv).getBoundingClientRect().width;
+    zoomTo(w * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+  }, { passive: false });
+}
+
+// Step to the sheet before or after the one shown.
+function stepSheet(d) {
+  const i = S.sheets.findIndex((x) => x.number === S.current);
+  const s = S.sheets[i + d];
+  if (s) showSheet(s.number);
+}
+
 function zoomButtons() {
-  $$(".zoom button").forEach((b) => b.classList.toggle("active", b.dataset.zoom === S.zoom));
+  $$(".zoom button[data-zoom]").forEach((b) => b.classList.toggle("active", b.dataset.zoom === S.zoom));
 }
 
 // ---------- start ------------------------------------------------------------------
@@ -1361,8 +1479,6 @@ async function init() {
     $("#btnSave").title = "Download the project as a .eccad.json file (Ctrl+S). The browser also keeps a copy automatically.";
     $("#btnDownloadProj").hidden = true;
     $("#dirty").textContent = "changes not downloaded";
-    $("#btnPdf").textContent = "Print / Save PDF";
-    $("#btnPdf").title = "Opens the print window with every sheet on 11x17 (true scale, or fitted for a bigger title block). Choose Save as PDF.";
     document.title = "ElecCAD online";
     try {
       await window.ElecEngine.ready;
@@ -1416,11 +1532,19 @@ async function init() {
   $("#btnGenerate").onclick = generate;
   $("#btnZip").onclick = () => {
     if (!ONLINE) return (location.href = "/api/download.zip");
-    try { downloadBytes(window.ElecEngine.bytes("zip_bytes"), window.ElecEngine.call("zip_name"), "application/zip"); }
+    try { deliverFile(window.ElecEngine.bytes("zip_bytes"), window.ElecEngine.call("zip_name"), "application/zip"); }
     catch (e) { toast("Couldn't make the zip: " + e.message, true); }
   };
   $("#btnPdf").onclick = downloadPdf;
-  $$(".zoom button").forEach((b) => (b.onclick = () => { S.zoom = b.dataset.zoom; applyZoom(); }));
+  $$(".zoom button[data-zoom]").forEach((b) => (b.onclick = () => { S.zoom = b.dataset.zoom; applyZoom(); }));
+  $("#prevSheet").onclick = () => stepSheet(-1);
+  $("#nextSheet").onclick = () => stepSheet(1);
+  $("#sheetPick").onchange = (e) => showSheet(+e.target.value);
+  bindPinchZoom();
+  if (TOUCH) {
+    document.body.classList.add("touch");
+    $("#clickHint").textContent = "Tap a device to edit its row · pinch to zoom";
+  }
   window.addEventListener("resize", applyZoom);
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
