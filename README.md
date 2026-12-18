@@ -766,3 +766,6 @@ preview; a drawing-area setting comes with the sheet sections in the plan.
 - [ ] Field device power/common terminals (+24V, 0V) and terminal strip layout sheets
 - [ ] Control sheets (E-stop strings, relay logic) using the same cross-referencing
 - [ ] Web-based viewer/editor reading `project.json`
+- [ ] User profiles (later, once ElecCad is sold): each customer sets up a profile, alone or
+  with help, that stores their own symbol blocks and title sheet so every project starts from
+  their preferences
