@@ -47,6 +47,7 @@ class Motor:
     starter_loc: str = "PANEL"  # where the VFD/starter is mounted: PANEL or FIELD
     strip: str = ""       # power terminal strip override; blank = project default
     wire_type: str = ""   # one of the project's own wire types; blank = 3-phase power
+    ps_output: str = ""   # starter "PWS" (a 3-phase power supply, not a motor): e.g. 24VDC 40A
 
 
 @dataclass

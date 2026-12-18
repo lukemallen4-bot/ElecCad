@@ -81,10 +81,11 @@ def build_power_sheets(project: Project, motors: list[Motor], pager: Pager,
     prev = None
     for n, chunk in enumerate(chunks):
         page = pager.take(per)
+        what = "POWER SUPPLIES" if all(m.starter == "PWS" for m in chunk) else "MOTOR POWER"
         sheet = Sheet(
             number=page.number, ladder=page.ladder,
-            title=(f"MOTOR POWER - {chunk[0].motor_tag}" if len(chunk) == 1 else
-                   f"MOTOR POWER - {chunk[0].motor_tag} TO {chunk[-1].motor_tag}"),
+            title=(f"{what} - {chunk[0].motor_tag}" if len(chunk) == 1 else
+                   f"{what} - {chunk[0].motor_tag} TO {chunk[-1].motor_tag}"),
             kind="power",
             bus_from=(fed_from if prev is None else link(page, prev, prev.base + per - 1, "FROM")),
         )
@@ -100,7 +101,7 @@ def build_power_sheets(project: Project, motors: list[Motor], pager: Pager,
         prev = page
 
 
-PROTECTION_SYMBOL = {"CB": "CB3", "FU": "FU3", "MCP": "MCP3"}
+PROTECTION_SYMBOL = {"CB": "CB3", "FU": "FU3", "MCP": "MCP3"}   # NONE draws nothing
 STARTER_SYMBOL = {"VFD": "VFD", "DOL": "DOL"}     # NONE draws nothing
 STARTER_PREFIX = {"VFD": "VFD", "DOL": "MS"}      # for auto tags
 
@@ -114,17 +115,21 @@ def _fill_branch(b: Branch, project: Project) -> None:
     """
     m, cx = b.motor, b.x
     num = _number(m.motor_tag)
-    if not m.prot_tag:
+    pws = m.starter == "PWS"     # a 3-phase power supply: the last device, no motor
+    if m.protection in PROTECTION_SYMBOL and not m.prot_tag:
         m.prot_tag = f"{m.protection}{num}"
-    if m.starter != "NONE" and not m.drive_tag:
+    if m.starter in STARTER_SYMBOL and not m.drive_tag:
         m.drive_tag = f"{STARTER_PREFIX[m.starter]}{num}"
     if m.disc_tag == "AUTO":
         m.disc_tag = f"DS{num}"
 
     # Where each device is mounted decides where terminals go.
-    locs = {m.prot_tag: "PANEL", m.motor_tag: "FIELD"}
-    chain = [(PROTECTION_SYMBOL[m.protection], m.prot_tag, PGEO["prot_y"],
-              PGEO["prot_half_h"], {"RATING": m.rating})]
+    locs = {"BUS": "PANEL", m.motor_tag: m.starter_loc if pws else "FIELD"}
+    chain = []
+    if m.protection in PROTECTION_SYMBOL:
+        locs[m.prot_tag] = "PANEL"
+        chain.append((PROTECTION_SYMBOL[m.protection], m.prot_tag, PGEO["prot_y"],
+                      PGEO["prot_half_h"], {"RATING": m.rating}))
     if m.disc_tag:
         chain.append(("DISC3", m.disc_tag, PGEO["disc_y"], PGEO["disc_half_h"],
                       {"RATING": m.disc_rating}))
@@ -140,22 +145,27 @@ def _fill_branch(b: Branch, project: Project) -> None:
         if locs.get(sym.tag) == "FIELD":
             sym.attrs["LOC"] = "FIELD"
     strip = m.strip or project.strip_power
-    b.symbols.append(PlacedSymbol("MOTOR3", cx, PGEO["motor_y"], m.motor_tag,
-                                  m.description,
-                                  {"HP": f"{m.hp} HP", "FLA": f"{m.fla} FLA",
-                                   "VOLTS": f"{m.volts}V", "LOC": "FIELD"}))
+    if pws:
+        attrs = {"OUTPUT": m.ps_output.upper(), "FLA": f"{m.fla} FLA" if m.fla else "",
+                 "MODEL": m.drive_model}
+        if m.starter_loc == "FIELD":
+            attrs["LOC"] = "FIELD"
+        b.symbols.append(PlacedSymbol("PS3", cx, PGEO["drive_y"], m.motor_tag, m.description, attrs))
+        last = ("PS3", m.motor_tag, PGEO["drive_y"] + PGEO["drive_half_h"], 0.0)
+    else:
+        b.symbols.append(PlacedSymbol("MOTOR3", cx, PGEO["motor_y"], m.motor_tag,
+                                      m.description,
+                                      {"HP": f"{m.hp} HP", "FLA": f"{m.fla} FLA",
+                                       "VOLTS": f"{m.volts}V", "LOC": "FIELD"}))
+        last = ("MOTOR3", m.motor_tag, PGEO["motor_y"] + PGEO["motor_conn_dy"], 0.0)
 
     # Wire number suffix per segment: into the motor = T, out of the
     # protection = L, out of the disconnect = D.
-    motor_top = PGEO["motor_y"] + PGEO["motor_conn_dy"]
     fmt = project.power_wire_format
     for i, (x, bus_y) in enumerate(zip(phase_xs(cx), PGEO["bus_y"])):
         n = i + 1
-        first_tag, first_y, first_h = chain[0][1], chain[0][2], chain[0][3]
-        b.wires.append(Wire("", (x, bus_y), (x, first_y + first_h), f"BUS:L{n}",
-                            f"{first_tag}:L{n}"))
-        stops = [(sym, tag, y, h) for sym, tag, y, h, _ in chain]
-        stops.append(("MOTOR3", m.motor_tag, motor_top, 0.0))
+        stops = [("BUS", "BUS", bus_y, 0.0)] + [(sym, tag, y, h) for sym, tag, y, h, _ in chain]
+        stops.append(last)
         for (sym_a, tag_a, ya, ha), (sym_b, tag_b, yb, hb) in zip(stops, stops[1:]):
             if sym_b == "MOTOR3":
                 suffix = "T"
@@ -164,9 +174,13 @@ def _fill_branch(b: Branch, project: Project) -> None:
             else:
                 suffix = "L"
             to_term = f"T{n}" if sym_b == "MOTOR3" else f"L{n}"
-            number = fmt.format(line=b.col_ref, phase=f"{suffix}{n}")
             top, bottom = ya - ha, yb + hb
-            from_ref, to_ref = f"{tag_a}:T{n}", f"{tag_b}:{to_term}"
+            from_ref, to_ref = f"{tag_a}:{'L' if sym_a == 'BUS' else 'T'}{n}", f"{tag_b}:{to_term}"
+            if sym_a == "BUS" and sym_b in PROTECTION_SYMBOL.values():
+                # the tap off the bus into the branch protection: no wire number
+                b.wires.append(Wire("", (x, top), (x, bottom), from_ref, to_ref))
+                continue
+            number = fmt.format(line=b.col_ref, phase=f"{suffix}{n}")
             if not (strip and locs[tag_a] != locs[tag_b]):
                 b.wires.append(Wire(number, (x, top), (x, bottom), from_ref, to_ref))
                 continue

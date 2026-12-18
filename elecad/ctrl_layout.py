@@ -59,7 +59,7 @@ CGEO = {
     "dest_x": 5.0,          # 24VDC circuit's destination arrow
     "gnd_dx": 0.45,         # ground symbol distance from the conductor it bonds
 }
-HALF, XF_HALF, PS_HALF, PS_OUT = 0.3, 0.45, 0.65, 0.45
+HALF, XF_HALF, PS_HALF, PS_OUT = 0.3, 0.45, 0.9, 0.45
 
 
 def ac_rung_y(i: int) -> float:
@@ -192,8 +192,15 @@ def _ps_rung(project: Project, rung: Rung, ps: PowerSupply, lx: float, rx: float
         rung.wires.append(Wire("", (lx, y), (dev_l, y), hot, f"{ps.tag}:L", wtype="ac_ctrl"))
     rung.symbols.append(PlacedSymbol("PS", g["dev_x"], y, ps.tag, ps.description.upper(),
                                      {"RATING": f"{ps.volts}VDC {ps.rated_amps}".strip(),
-                                      "MODEL": ps.model}))
+                                      "MODEL": ps.model, "SPEC": _ps_spec(ps)}))
     rung.wires.append(Wire("", (g["dev_x"] + PS_HALF, y), (rx, y), f"{ps.tag}:N", neu, wtype=neu_type))
+
+
+def _ps_spec(ps: PowerSupply) -> str:
+    """Inside the supply's box, e.g. 120VAC, 24VDC, 240W."""
+    parts = [f"{ps.ac_volts:g}VAC" if ps.ac_volts else "", f"{ps.volts}VDC",
+             f"{ps.watts:g}W" if ps.watts else ""]
+    return ", ".join(p for p in parts if p)
 
 
 def _dc_sheet(project: Project, page: Page, ps: PowerSupply, circuits: list[DCCircuit]) -> Sheet:

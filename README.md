@@ -1,4 +1,4 @@
-# ElecCAD v0.28
+# ElecCAD v0.29
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -124,10 +124,11 @@ ODA File Converter installed.
 | motor_tag | M101 | |
 | description | Conveyor 1 drive | under the motor, wrapped to 2 lines |
 | hp / fla / volts | 5 / 7.6 / 480 | shown at the motor; HP also on the drive |
-| starter | VFD / DOL / NONE | VFD drive, across-the-line starter (contactor + overload), or nothing: motor fed straight from the protection. Blank = VFD if drive_tag is filled in, otherwise NONE |
+| starter | VFD / DOL / NONE / PWS | VFD drive, across-the-line starter (contactor + overload), or nothing: motor fed straight from the protection. PWS = the row is a 3-phase power supply, not a motor (see below). Blank = VFD if drive_tag is filled in, otherwise NONE |
 | drive_tag | VFD101 | VFD or starter tag; blank = auto (VFD101 / MS101) |
-| drive_model | 25B-D010N104 | drive or contactor catalog number |
-| protection | CB / FU / MCP | 3-pole breaker, 3 fuses, or motor circuit protector |
+| drive_model | 25B-D010N104 | drive, contactor or power supply catalog number |
+| ps_output | 24VDC 40A | PWS rows only: the supply's DC output, written on it |
+| protection | CB / FU / MCP / NONE | 3-pole breaker, 3 fuses, or motor circuit protector. NONE = fed straight off the bus, for loads a distribution branch protects (the default for PWS rows) |
 | rating | 15A | |
 | disconnect | Y / blank / DS-EF1 | field disconnect between the protection and the drive. Y = auto tag (DS101), blank = none, anything else is used as the tag |
 | disc_rating | 30A | |
@@ -135,6 +136,17 @@ ODA File Converter installed.
 | starter_loc | PANEL / FIELD | where the VFD/starter is mounted (blank = PANEL); decides power terminals |
 | terminal_strip | | override the power strip for this branch |
 | prot_tag | | blank = auto from motor number (M101 -> CB101 / FU101) |
+
+![MDR supply on a power branch](docs/sheet_mdr_supply.png)
+
+**3-phase power supplies (PWS).** A 480V supply, such as an MDR conveyor supply, goes on
+the Motors tab with starter `PWS`: its FLA is the input current, Model and PS output are
+written on it, and Mounted (PANEL / FIELD) decides the power terminals. It's drawn as a box
+with L1-L3 through its internal disconnect, a ground, a PS OK contact and DC OUT, at the
+drive's place in the branch. Supplies are fed from a distribution branch (list them in
+its Feeds, or use an Auto group row set to PWS: 15A branches carry up to 12A of input
+current) and get their own POWER SUPPLIES sheets after the branch, like motors. On a
+branch they count as ordinary continuous loads (125%), not motors.
 
 An MCP is magnetic-only, so it has no overload protection. If a branch
 has `protection = MCP` and `starter = NONE`, the tool prints a warning.
@@ -596,6 +608,8 @@ need 27 motor tags typed into branches by hand. Set **Auto group** to:
 
 - **MOTORS:** the motors in Feeds motors (M101-M127 works), or with Feeds blank every
   motor that isn't on another row.
+- **PWS:** the same for the 3-phase power supplies (Motors tab, starter PWS), sized as
+  ordinary loads by their input FLA. 15A branches carry up to 12A.
 - **XFMRS:** every control transformer whose Fed from is blank (Control power tab).
   Each transformer is then fed from the branch it lands on (FROM CB600, SHEET 6).
 
@@ -798,7 +812,10 @@ preview; a drawing-area setting comes with the sheet sections in the plan.
   control transformers) into as many branches as it takes, each loaded to 80% of the
   branch rating at most (setting); Feeds ranges (M101-M127); drag-and-drop row order
   (and Alt+Up / Alt+Down) on every table
-- [ ] 480V power supplies fed from a distribution branch (and an auto group for them)
+- [x] v0.29: 3-phase power supplies (Motors tab, starter PWS: e.g. 480V MDR supplies) on
+  their own power sheets, fed from a distribution branch, with a PWS auto group (15A branch,
+  12A max); protection NONE for loads a distribution branch protects; the 120VAC supply
+  symbol now shows its ground, DC OK contact and "120VAC, 24VDC, 240W" inside
 - [ ] Auto-size the motor branches themselves (protection and wire on the motor sheets)
 - [ ] 120VAC control circuits (E-stop strings, contactor coils) and safety at sheet 50
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically

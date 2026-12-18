@@ -55,13 +55,19 @@ MOTOR_COLUMNS = [
     _col("hp", "HP", width=45),
     _col("fla", "FLA", width=45),
     _col("volts", "Volts", default="480", width=50),
-    _col("starter", "Starter", "select", ["VFD", "DOL", "NONE"], "VFD", width=70,
-         hint="VFD, across-the-line starter (DOL), or none"),
+    _col("starter", "Starter", "select", ["VFD", "DOL", "NONE", "PWS"], "VFD", width=70,
+         hint="VFD, across-the-line starter (DOL), none, or PWS: the row is a 3-phase power "
+              "supply (e.g. an MDR supply), not a motor. Its FLA is the input current, "
+              "Model and PS output go on the supply"),
     _col("drive_tag", "Drive / starter tag", width=95, hint="blank = auto (VFD101 / MS101)"),
-    _col("drive_model", "Model", width=110, hint="drive or contactor catalog no."),
+    _col("drive_model", "Model", width=110, hint="drive, contactor or power supply catalog no."),
+    _col("ps_output", "PS output", width=80,
+         hint="PWS rows only: the supply's DC output, e.g. 24VDC 40A"),
     _col("starter_loc", "Mounted", "select", ["PANEL", "FIELD"], "PANEL", width=70,
          hint="where the VFD/starter is mounted; decides power terminals"),
-    _col("protection", "Protection", "select", ["CB", "FU", "MCP"], "CB", width=70),
+    _col("protection", "Protection", "select", ["CB", "FU", "MCP", "NONE"], "CB", width=70,
+         hint="the branch's own breaker / fuses / MCP; NONE = fed straight off the bus "
+              "(e.g. power supplies on a distribution branch, which protects them)"),
     _col("rating", "Rating", width=55),
     _col("prot_tag", "Prot. tag", width=70, hint="blank = auto (CB101 / FU101 / MCP101)"),
     _col("disconnect", "Field disc.", width=70, hint="Y = auto tag (DS101), blank = none, or a tag"),
@@ -156,7 +162,8 @@ DIST_COLUMNS = [
          hint="MOTORS or XFMRS: this row splits its loads into as many branches as it takes, "
               "each loaded to no more than the loading % (Distribution settings, 80%) of its "
               "Rating. MOTORS takes the motors in Feeds, or with Feeds blank every motor not on "
-              "another branch; XFMRS takes every transformer with Fed from blank. "
+              "another branch; PWS the same for 3-phase power supplies (Motors tab, starter "
+              "PWS); XFMRS takes every transformer with Fed from blank. "
               "Blank = an ordinary branch"),
     _col("max_amps", "Max amps", width=60,
          hint="the load's maximum current. With motors listed it's added to them "
@@ -392,7 +399,7 @@ def normalize(data: dict) -> dict:
         # drive tag, otherwise none.)
         r["starter"] = r["starter"].upper() or ("VFD" if r["drive_tag"] else "NONE")
         r["starter_loc"] = r["starter_loc"].upper() or "PANEL"
-        r["protection"] = r["protection"].upper() or "CB"
+        r["protection"] = r["protection"].upper() or ("NONE" if r["starter"] == "PWS" else "CB")
         r["volts"] = r["volts"] or "480"
     return out
 
@@ -685,11 +692,23 @@ def _validate(data: dict) -> list[Issue]:
         else:
             seen[tag] = i
         prot = r["protection"].upper() or "CB"
-        if prot not in ("CB", "FU", "MCP"):
-            add(Issue("motors", i, "protection", "error", "must be CB, FU or MCP"))
+        if prot not in ("CB", "FU", "MCP", "NONE"):
+            add(Issue("motors", i, "protection", "error", "must be CB, FU, MCP or NONE"))
         starter = r["starter"].upper() or ("VFD" if r["drive_tag"] else "NONE")
-        if starter not in ("VFD", "DOL", "NONE"):
-            add(Issue("motors", i, "starter", "error", "must be VFD, DOL or NONE"))
+        if starter not in ("VFD", "DOL", "NONE", "PWS"):
+            add(Issue("motors", i, "starter", "error", "must be VFD, DOL, NONE or PWS"))
+        pws = starter == "PWS"
+        fed = any(tag in Z.feeds_list(d["feeds"]) or d.get("auto") for d in data["distribution"])
+        if prot == "NONE" and not fed:
+            add(Issue("motors", i, "protection", "warning",
+                      "no branch protection: feed it from a distribution branch"))
+        elif prot == "NONE" and not pws:
+            add(Issue("motors", i, "protection", "warning",
+                      "no branch protection of its own: check the distribution branch protects "
+                      "this motor (430.52)"))
+        if pws and not r["fla"]:
+            add(Issue("motors", i, "fla", "warning",
+                      "type the supply's input current (FLA) so its branch can be sized"))
         if (r["starter_loc"].upper() or "PANEL") not in ("PANEL", "FIELD"):
             add(Issue("motors", i, "starter_loc", "error", "must be PANEL or FIELD"))
         if prot == "MCP" and starter == "NONE":
@@ -701,9 +720,9 @@ def _validate(data: dict) -> list[Issue]:
         for key in ("hp", "fla"):
             if r[key] and not _is_number(r[key]):
                 add(Issue("motors", i, key, "warning", "doesn't look like a number"))
-        if not r["hp"]:
+        if not r["hp"] and not pws:
             add(Issue("motors", i, "hp", "warning", "HP is blank"))
-        if not r["rating"]:
+        if not r["rating"] and prot != "NONE":
             add(Issue("motors", i, "rating", "warning", "protection rating is blank"))
         if r["wire_size"] and not WT.gauge_from_text(r["wire_size"]):
             add(Issue("motors", i, "wire_size", "warning",
@@ -927,7 +946,7 @@ def sizing_table(data: dict) -> list[dict]:
                      "rating": (Z.used(r, s)[0] if "_group" in r else
                                 f"{s.rating}A" if s.rating else ""),
                      "max_rating": Z.amps_text(s.max_rating) if s.max_rating else "",
-                     "wire": Z.wire_text(s.wire), "rule": s.rule, "motors": s.motors})
+                     "wire": Z.wire_text(s.wire), "rule": s.rule, "motors": s.motors + s.supplies})
     out: list[dict] = [{} for _ in range(ex.count)]
     for pos, i in enumerate(ex.origin):
         if i in ex.groups:
@@ -967,7 +986,7 @@ def to_dist(data: dict, plan: C.Plan | None = None) -> list[DistBranch]:
         s = _size_dist(r, motors, ds, plan)
         rating, wire = Z.used(r, s)
         out.append(DistBranch(
-            tag=r["tag"], description=r["description"], feeds=s.motors,
+            tag=r["tag"], description=r["description"], feeds=s.motors + s.supplies,
             max_amps=r["max_amps"], continuous=r["continuous"] != "NO",
             protection=r["protection"] or "CB", rating=rating, wire_size=wire,
             to=r["to"], location=r["location"] or "PANEL", strip=r["terminal_strip"],
@@ -1019,6 +1038,7 @@ def to_models(data: dict) -> tuple[Project, dict[int, str], list[IOPoint], list[
             hp=r["hp"], fla=r["fla"], volts=r["volts"] or "480",
             drive_tag=r["drive_tag"] if starter != "NONE" else "", starter=starter,
             drive_model=r["drive_model"], protection=r["protection"].upper() or "CB",
+            ps_output=r["ps_output"],
             rating=r["rating"], wire_size=r["wire_size"], prot_tag=r["prot_tag"],
             disc_tag=_disc_tag(r["disconnect"]), disc_rating=r["disc_rating"],
             starter_loc=r["starter_loc"].upper() or "PANEL", strip=r["terminal_strip"],

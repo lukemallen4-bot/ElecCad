@@ -356,21 +356,68 @@ def draw_xfmr1(blk):
 
 
 def draw_ps(blk):
-    """DC power supply on a 120VAC rung: L in on the left (x = -0.65),
-    N out on the right (x = +0.65). Its DC side is drawn on the 24VDC sheet."""
-    blk.add_lwpolyline([(-0.5, -0.22), (0.5, -0.22), (0.5, 0.22), (-0.5, 0.22)], close=True)
-    blk.add_line((-0.65, 0), (-0.5, 0))
-    blk.add_line((0.5, 0), (0.65, 0))
-    blk.add_line((-0.5, -0.22), (0.5, 0.22))         # AC / DC divider
-    blk.add_text("~", height=0.1).set_placement((-0.3, 0.08), align=TextEntityAlignment.MIDDLE_CENTER)
-    blk.add_text("=", height=0.1).set_placement((0.3, -0.08), align=TextEntityAlignment.MIDDLE_CENTER)
-    blk.add_text("L", height=0.05).set_placement((-0.46, -0.04), align=TextEntityAlignment.TOP_LEFT)
-    blk.add_text("N", height=0.05).set_placement((0.46, 0.04), align=TextEntityAlignment.BOTTOM_RIGHT)
-    _attdef(blk, "TAG1", 0, 0.3, h=0.09, align=TextEntityAlignment.BOTTOM_CENTER)
-    _attdef(blk, "RATING", 0.72, 0.1, align=TextEntityAlignment.LEFT)
-    _attdef(blk, "MODEL", 0.72, -0.04, h=0.06, align=TextEntityAlignment.LEFT)
-    _attdef(blk, "DESC1", 0, -0.3, h=0.06, align=TextEntityAlignment.TOP_CENTER)
-    _attdef(blk, "XREF", 0.72, -0.14, h=0.055, align=TextEntityAlignment.TOP_LEFT)
+    """DC power supply on a 120VAC rung: L in on the left (x = -0.9), N out on
+    the right (x = +0.9), ground terminal and DC OK contact on the box, and
+    its input / output / size written inside. Its DC side is drawn on the
+    24VDC sheet."""
+    blk.add_lwpolyline([(-0.75, -0.25), (0.75, -0.25), (0.75, 0.25), (-0.75, 0.25)], close=True)
+    blk.add_line((-0.9, 0), (-0.71, 0))
+    blk.add_circle((-0.68, 0), 0.03)
+    blk.add_text("L", height=0.045).set_placement((-0.68, 0.05), align=TextEntityAlignment.BOTTOM_CENTER)
+    blk.add_line((0.71, 0), (0.9, 0))
+    blk.add_circle((0.68, 0), 0.03)
+    blk.add_text("N", height=0.045).set_placement((0.68, 0.05), align=TextEntityAlignment.BOTTOM_CENTER)
+    # ground terminal, lead out the bottom to a ground symbol
+    blk.add_circle((-0.68, -0.16), 0.03)
+    blk.add_text("GND", height=0.045).set_placement((-0.63, -0.16), align=TextEntityAlignment.MIDDLE_LEFT)
+    blk.add_line((-0.68, -0.19), (-0.68, -0.33))
+    _ground(blk, -0.68, -0.33)
+    # DC OK contact (normally open)
+    blk.add_line((0.5, -0.21), (0.5, -0.13)); blk.add_line((0.56, -0.21), (0.56, -0.13))
+    blk.add_line((0.43, -0.17), (0.5, -0.17)); blk.add_line((0.56, -0.17), (0.63, -0.17))
+    blk.add_text("DCOK", height=0.045).set_placement((0.4, -0.17), align=TextEntityAlignment.MIDDLE_RIGHT)
+    _attdef(blk, "TAG1", 0, 0.33, h=0.09, align=TextEntityAlignment.BOTTOM_CENTER)
+    _attdef(blk, "MODEL", 0, 0.12, h=0.06, align=TextEntityAlignment.MIDDLE_CENTER)
+    _attdef(blk, "SPEC", 0, -0.01, h=0.05, align=TextEntityAlignment.MIDDLE_CENTER)
+    _attdef(blk, "RATING", 0.97, 0.1, align=TextEntityAlignment.LEFT)
+    _attdef(blk, "DESC1", 0, -0.45, h=0.06, align=TextEntityAlignment.TOP_CENTER)
+    _attdef(blk, "XREF", 0.97, -0.14, h=0.055, align=TextEntityAlignment.TOP_LEFT)
+
+
+def draw_ps3(blk):
+    """3-phase power supply on a power branch (e.g. an MDR conveyor supply):
+    L1-L3 in at the top (y = +0.75) through its internal disconnect, ground
+    lead out the right side, PS OK contact and DC OUT along the bottom."""
+    blk.add_lwpolyline([(-0.55, -0.6), (0.55, -0.6), (0.55, 0.6), (-0.55, 0.6)], close=True)
+    for x, name in zip(PX, ("L1", "L2", "L3")):
+        blk.add_line((x, 0.75), (x, 0.54))
+        blk.add_circle((x, 0.5), 0.04)
+        blk.add_text(name, height=0.045).set_placement((x + 0.05, 0.53), align=TextEntityAlignment.BOTTOM_LEFT)
+        blk.add_line((x, 0.46), (x, 0.38))             # internal disconnect, open
+        blk.add_line((x - 0.03, 0.38), (x + 0.03, 0.38))
+        blk.add_line((x, 0.18), (x + 0.08, 0.36))
+        blk.add_line((x, 0.18), (x, 0.12))
+    for i in range(6):                                  # the disconnect's operating link
+        x0 = PX[0] + 0.04 + i * 0.09
+        blk.add_line((x0, 0.27), (x0 + 0.05, 0.27))
+    blk.add_text("INT. DISC.", height=0.045).set_placement((0.1, 0.0), align=TextEntityAlignment.MIDDLE_CENTER)
+    # ground: lead out the right side
+    blk.add_line((0.55, 0.3), (0.72, 0.3))
+    blk.add_line((0.72, 0.3), (0.72, 0.2))
+    _ground(blk, 0.72, 0.2)
+    blk.add_text("GND", height=0.045).set_placement((0.5, 0.3), align=TextEntityAlignment.MIDDLE_RIGHT)
+    # PS OK contact (normally open) and DC OUT, along the bottom
+    blk.add_line((-0.13, -0.5), (-0.13, -0.42)); blk.add_line((-0.07, -0.5), (-0.07, -0.42))
+    blk.add_line((-0.21, -0.46), (-0.13, -0.46)); blk.add_line((-0.07, -0.46), (0.01, -0.46))
+    blk.add_text("PS OK", height=0.045).set_placement((-0.1, -0.38), align=TextEntityAlignment.BOTTOM_CENTER)
+    blk.add_circle((0.4, -0.46), 0.04)
+    blk.add_text("DC OUT", height=0.045).set_placement((0.4, -0.4), align=TextEntityAlignment.BOTTOM_CENTER)
+    _attdef(blk, "TAG1", -0.62, 0.3, h=0.09, align=TextEntityAlignment.MIDDLE_RIGHT)
+    _attdef(blk, "OUTPUT", -0.62, 0.16, align=TextEntityAlignment.MIDDLE_RIGHT)
+    _attdef(blk, "FLA", -0.62, 0.03, align=TextEntityAlignment.MIDDLE_RIGHT)
+    _attdef(blk, "MODEL", 0.15, -0.14, h=0.06, align=TextEntityAlignment.MIDDLE_CENTER)
+    _attdef(blk, "DESC1", 0, -0.7, align=TextEntityAlignment.MIDDLE_CENTER)
+    _attdef(blk, "DESC2", 0, -0.82, align=TextEntityAlignment.MIDDLE_CENTER)
 
 
 def draw_psdc(blk):
@@ -496,6 +543,7 @@ POWER_SYMBOLS = {
     "MOTOR3": draw_motor3,
     "XFMR1": draw_xfmr1,
     "PS": draw_ps,
+    "PS3": draw_ps3,
     "PSDC": draw_psdc,
     "GND": draw_gnd,
     "FEED2": draw_feed,
@@ -547,9 +595,10 @@ CONNECTIONS = {
     "VFD": _three_pole(("L1", "L2", "L3"), ("T1", "T2", "T3"), 0.75, -0.75),
     "DOL": _three_pole(("L1", "L2", "L3"), ("T1", "T2", "T3"), 0.75, -0.75),
     "MOTOR3": [(2, i + 1, x, 0.55, pin) for i, (x, pin) in enumerate(zip(PX, ("T1", "T2", "T3")))],
+    "PS3": [(2, i + 1, x, 0.75, pin) for i, (x, pin) in enumerate(zip(PX, ("L1", "L2", "L3")))],
     "XFMR1": [(2, 1, -0.125, 0.45, "H1"), (2, 2, 0.125, 0.45, "H2"),
               (8, 3, -0.125, -0.45, "X1"), (8, 4, 0.125, -0.45, "X2")],
-    "PS": [(4, 1, -0.65, 0.0, "L"), (1, 2, 0.65, 0.0, "N")],
+    "PS": [(4, 1, -0.9, 0.0, "L"), (1, 2, 0.9, 0.0, "N")],
     "PSDC": [(8, 1, -0.25, -0.45, "+"), (8, 2, 0.25, -0.45, "-")],
     "GND": [(4, 1, 0.0, 0.0, "PE")],
     "FEED2": [(8, i + 1, x, 0.0, pin) for i, (x, pin) in enumerate(zip(PX2, ("L1", "L2")))],

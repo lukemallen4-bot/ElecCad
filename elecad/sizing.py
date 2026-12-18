@@ -210,7 +210,13 @@ class Sizing:
     wire: str = ""                  # suggested conductor gauge
     rule: str = ""                  # which rule set it
     motors: list[str] = field(default_factory=list)
+    supplies: list[str] = field(default_factory=list)   # 3-phase power supplies it feeds
     notes: list[str] = field(default_factory=list)
+
+
+def is_supply(m: dict) -> bool:
+    """A motor-list row that is a 3-phase power supply (starter PWS), not a motor."""
+    return (m.get("starter") or "").upper() == "PWS"
 
 
 def feeds_list(text: str) -> list[str]:
@@ -223,9 +229,13 @@ def size_branch(row: dict, motors: dict[str, dict], temp: str = "75",
     """Size one distribution branch. row: a distribution row; motors: the motor
     rows by tag (tags the branch feeds that aren't there are skipped)."""
     s = Sizing()
-    fed = [motors[t] for t in feeds_list(row.get("feeds", "")) if t in motors]
+    rows = [motors[t] for t in feeds_list(row.get("feeds", "")) if t in motors]
+    # 3-phase power supplies (starter PWS) on the branch are ordinary loads, not motors.
+    supplies = [m for m in rows if is_supply(m)]
+    fed = [m for m in rows if not is_supply(m)]
     s.motors = [m["motor_tag"].upper() for m in fed]
-    other = number(row.get("max_amps")) or 0.0
+    s.supplies = [m["motor_tag"].upper() for m in supplies]
+    other = (number(row.get("max_amps")) or 0.0) + sum(number(m.get("fla")) or 0.0 for m in supplies)
     continuous = (row.get("continuous") or "YES").upper() != "NO"
     other_design = other * (1.25 if continuous else 1.0)
     prot = (row.get("protection") or "CB").upper()

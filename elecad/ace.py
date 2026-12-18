@@ -76,7 +76,8 @@ SPEC = {
     # control power
     "XFMR1":  ("V", "XF", "parent", "", "_EC1P"),    # control transformer
     "PS":     ("H", "PS", "parent", "", "_EC"),      # power supply, AC input on a rung
-    "PSDC":   ("V", "PS", "child", "", "_ECDC"),     # the same supply's DC output
+    "PSDC":   ("V", "PS", "child", "", "_ECDC"),
+    "PS3":    ("V", "PS", "parent", "", "_EC3P"),    # 3-phase supply on a power branch     # the same supply's DC output
 }
 
 SPECIAL_NAMES = {

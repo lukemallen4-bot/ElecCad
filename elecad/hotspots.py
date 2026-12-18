@@ -23,7 +23,7 @@ from .power_layout import PGEO
 PAPER = (GEO["paper_w"], GEO["paper_h"])
 
 # Power symbol -> the motor-list column it comes from.
-POWER_FIELD = {"MOTOR3": "motor_tag", "VFD": "drive_tag", "DOL": "drive_tag",
+POWER_FIELD = {"MOTOR3": "motor_tag", "PS3": "motor_tag", "VFD": "drive_tag", "DOL": "drive_tag",
                "CB3": "prot_tag", "MCP3": "prot_tag", "FU3": "prot_tag",
                "DISC3": "disconnect"}
 

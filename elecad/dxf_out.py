@@ -662,7 +662,7 @@ def _draw_ladder(msp, project: Project, sheet: Sheet) -> None:
 
 
 SMALL_TEXT = (0.045, 0.095)     # the schematic text sizes the setting grows (0.05-0.09 in)
-NARROW = {"MODEL", "CAT"}       # catalog numbers written inside a device box (VFD, starter)
+NARROW = {"MODEL", "CAT", "SPEC"}   # catalog numbers and ratings written inside a device box
 
 
 def _grow_text(msp, add: float) -> None:

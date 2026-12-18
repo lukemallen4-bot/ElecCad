@@ -3,6 +3,7 @@ many branches as it takes.
 
     Auto group  Rating  Max amps   ->  branches
     MOTORS      50A     (blank)        each loaded to no more than 80 % of 50A = 40A
+    PWS         15A     (blank)        each loaded to no more than 12A
     XFMRS       15A     (blank)        each loaded to no more than 12A
 
 The loading % is a Distribution setting (auto_loading, 80 by default). Max amps on
@@ -13,6 +14,9 @@ the limit gets a branch of its own, with a warning.
 
     MOTORS  the motors listed in Feeds (ranges like M101-M127 allowed), or with
             Feeds blank every motor that isn't on another row
+    PWS     the same for the 3-phase power supplies (Motors tab, starter PWS):
+            the motors listed in Feeds, or with Feeds blank every supply not on
+            another row; sized as ordinary loads by their input FLA
     XFMRS   every control transformer with Fed from blank (Transformers table);
             those transformers are then fed from the new branches
 
@@ -27,7 +31,8 @@ from dataclasses import dataclass, field
 
 from . import sizing as Z
 
-KINDS = ["", "MOTORS", "XFMRS"]
+KINDS = ["", "MOTORS", "PWS", "XFMRS"]
+LOAD_KINDS = ("MOTORS", "PWS")       # rows of the Motors table (PWS = starter PWS)
 DEFAULT_LOADING = 80.0
 
 
@@ -78,10 +83,10 @@ def _next_tag(tag: str) -> str:
 
 
 def _label(desc: str, kind: str, tags: list[str]) -> str:
-    base = desc.strip() or ("MOTORS" if kind == "MOTORS" else "XFMR")
+    base = desc.strip() or {"MOTORS": "MOTORS", "PWS": "POWER SUPPLIES"}.get(kind, "XFMR")
     if not tags:
         return base
-    if kind != "MOTORS":            # the transformer tags are written under TO already
+    if kind == "XFMRS":             # the transformer tags are written under TO already
         return base
     span = tags[0] if len(tags) == 1 else f"{tags[0]}-{tags[-1]}"
     return f"{base} {span}"
@@ -107,7 +112,7 @@ def expand(data: dict, xfmr_amps=None) -> Expanded:
     pct = loading(data)
 
     lists = [feeds(r["feeds"], order) for r in rows]
-    taken = {t for r, l in zip(rows, lists) if r.get("auto") != "MOTORS" or r["feeds"] for t in l}
+    taken = {t for r, l in zip(rows, lists) if r.get("auto") not in LOAD_KINDS or r["feeds"] for t in l}
     claimed: set[str] = set()
     out: list[dict] = []
     origin: list[int] = []
@@ -116,7 +121,7 @@ def expand(data: dict, xfmr_amps=None) -> Expanded:
 
     for i, (r, tags) in enumerate(zip(rows, lists)):
         kind = r.get("auto", "")
-        if kind not in ("MOTORS", "XFMRS"):
+        if kind not in KINDS[1:]:
             out.append({**r, "auto": "", "feeds": " ".join(tags)})
             origin.append(i)
             continue
@@ -133,16 +138,20 @@ def expand(data: dict, xfmr_amps=None) -> Expanded:
         if kind == "XFMRS":
             xf_groups.append((i, len(out), limit))
             continue
+        pws = kind == "PWS"
         if r["feeds"]:
             pick = [t for t in tags if t in motor_rows and t not in claimed]
         else:
-            pick = [t for t in order if t not in taken and t not in claimed]
+            pick = [t for t in order if t not in taken and t not in claimed
+                    and Z.is_supply(motor_rows[t]) == pws]
         claimed.update(pick)
         if not pick:
             issue("distribution", i, "feeds", "warning",
+                  "no power supplies (Motors tab, starter PWS) left to group" if pws else
                   "no motors left to group (every motor is on another branch)")
             continue
-        loads = [(t, Z.motor_current(motor_rows[t])[0]) for t in pick]
+        loads = [(t, (Z.number(motor_rows[t].get("fla")) or 0.0) if Z.is_supply(motor_rows[t])
+                  else Z.motor_current(motor_rows[t])[0]) for t in pick]
         for t, a in loads:
             if a > limit + 1e-9:
                 issue("distribution", i, "rating", "warning",
@@ -151,9 +160,12 @@ def expand(data: dict, xfmr_amps=None) -> Expanded:
         tag = r["tag"]
         for b in pack(loads, limit):
             names = [t for t, _ in b]
+            # motor branches: the typed rating or the 430.62 maximum if lower;
+            # power supplies are ordinary loads, so they get the typed rating
+            sized = {"rating": f"{cap:g}A"} if pws else {"rating": "", "_cap": cap}
             out.append({**r, "auto": "", "tag": tag, "feeds": " ".join(names), "max_amps": "",
-                        "rating": "", "_cap": cap, "_group": i,
-                        "description": _label(r["description"], "MOTORS", names)})
+                        **sized, "_group": i,
+                        "description": _label(r["description"], kind, names)})
             origin.append(i)
             tag = _next_tag(tag) if tag else ""
 
@@ -201,6 +213,6 @@ def expand(data: dict, xfmr_amps=None) -> Expanded:
                 m["to"] = ", ".join(amps[k][0] for k in ks)
     ex.data, ex.origin = new, origin
     for pos, i in enumerate(origin):
-        if rows[i].get("auto") in ("MOTORS", "XFMRS"):
+        if rows[i].get("auto") in KINDS[1:]:
             ex.groups.setdefault(i, []).append(pos)
     return ex
