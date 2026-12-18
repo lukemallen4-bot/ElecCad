@@ -27,7 +27,9 @@ button.small { padding: 3px 9px; }
 /* Top bar and tabs */
 .topbar { display: flex; align-items: center; gap: 16px; padding: 8px 14px;
           background: var(--panel); border-bottom: 1px solid var(--line); }
-.brand { font-weight: 700; letter-spacing: .5px; color: var(--accent); }
+.brand { font-weight: 700; letter-spacing: .5px; color: var(--accent); line-height: 0; }
+.brand img { height: 30px; width: auto; display: block; }
+.loadingBox .brand img { height: 44px; margin: 0 auto; }
 .projinfo { flex: 1; display: flex; gap: 10px; align-items: baseline; min-width: 0; }
 .projinfo #projName { font-weight: 600; }
 .projinfo #projPath { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -146,7 +148,7 @@ select.inline { width: auto; padding: 5px 8px; }
            align-items: center; justify-content: center; z-index: 30; }
 .loading[hidden] { display: none; }
 .loadingBox { text-align: center; max-width: 440px; padding: 20px; }
-.loadingBox .brand { font-size: 22px; margin-bottom: 18px; }
+.loadingBox .brand { font-size: 22px; margin-bottom: 18px; display: flex; justify-content: center; }
 .loadingBox p { margin: 14px 0 0; }
 .spinner { width: 34px; height: 34px; margin: 0 auto; border: 3px solid var(--line);
            border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }

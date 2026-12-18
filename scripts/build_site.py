@@ -83,10 +83,11 @@ def main() -> None:
         "font": put("fonts/DejaVuSans.ttf", (ROOT / "site/fonts/DejaVuSans.ttf").read_bytes()),
     }
     put("fonts/DejaVu-LICENSE.txt", (ROOT / "site/fonts/DejaVu-LICENSE.txt").read_bytes(), hashed=False)
-    js = {n: put(n, (web / n).read_bytes()) for n in ("app.js", "browser.js", "style.css")}
+    js = {n: put(n, (web / n).read_bytes()) for n in ("app.js", "browser.js", "style.css", "logo.svg")}
 
     html = (web / "index.html").read_text(encoding="utf-8")
     html = html.replace('href="style.css"', f'href="{js["style.css"]}"')
+    html = html.replace('src="logo.svg"', f'src="{js["logo.svg"]}"')
     html = html.replace('<script src="app.js"></script>', f'<script src="{js["app.js"]}"></script>')
     html = html.replace("<!--ONLINE-->",
                         f"<script>window.ELECCAD_ASSETS = {json.dumps(assets)};</script>\n"

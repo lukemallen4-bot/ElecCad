@@ -1,4 +1,4 @@
-# ElecCAD v0.25
+# ElecCAD v0.26
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -736,6 +736,8 @@ preview; a drawing-area setting comes with the sheet sections in the plan.
   (one card a ladder)
 - [x] v0.25: Text size increase setting (Project tab, +0.03 in by default): schematic text
   0.05-0.09 in becomes 0.08-0.12 in; catalog numbers inside device boxes keep their length
+- [x] v0.26: ElecCad ASG logo in the app's top bar and loading screen (elecad/web/logo.svg,
+  made from the logo DXF and recoloured for the dark theme)
 - [ ] Auto-size the motor branches themselves (protection and wire on the motor sheets)
 - [ ] 120VAC control circuits (E-stop strings, contactor coils) and safety at sheet 50
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically

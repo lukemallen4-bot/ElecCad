@@ -29,7 +29,7 @@ from .render import render_svg
 WEB = Path(__file__).parent / "web"
 EXAMPLE = Path(__file__).parent.parent / "examples" / "sample_project.eccad.json"
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-          "/style.css": ("style.css", "text/css")}
+          "/style.css": ("style.css", "text/css"), "/logo.svg": ("logo.svg", "image/svg+xml")}
 
 
 class State:
