@@ -584,7 +584,7 @@
     {
       "tag": "",
       "description": "Control power transformer",
-      "fed_from": "FU700",
+      "fed_from": "FU604",
       "primary": "",
       "secondary": "120",
       "va": "",

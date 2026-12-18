@@ -1,4 +1,4 @@
-# ElecCAD v0.23
+# ElecCAD v0.24
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -56,7 +56,8 @@ else still works, and the app tells you what to install.
 - **Tabs:** Project, Main power, Distribution, Motors, I/O, Terminals, Sheets.
 - **Project tab:** title block (ElecCad ASG by default, the plain 11x17 one, or
   your own), job number / engineer / checked by, PLC platform, wire number formats, terminal
-  strips, PLC modules (slot and catalog number).
+  strips, PLC modules (slot, catalog number and 8 or 16 points), power bus
+  (vertical by default) and ladders per sheet (2 by default).
 - **Motors and I/O tabs:**
   - editable tables, with dropdowns for starter, protection, mounting,
     DI/DO and device (the device list follows DI/DO)
@@ -449,15 +450,45 @@ be mapped (CUSTOMER_LOC and PANEL are matched automatically).
 
 ## Vertical or horizontal bus
 
-Project tab, **Power bus**. *horizontal* (the default) runs L1-L3 across the
-top of each motor sheet with the branches hanging down. *vertical* runs
-L1-L3 down the left with each motor branch running across, as most
-schematics are drawn today. The power symbols (breaker, MCP, fuses,
+Project tab, **Power bus**. *vertical* (the default since v0.24) runs
+L1-L3 down the left with each motor or distribution branch running across,
+as most schematics are drawn today. *horizontal* runs L1-L3 across the top
+of each sheet with the branches hanging down. Projects saved before v0.24
+keep the bus they were saved with; change it here. The power symbols (breaker, MCP, fuses,
 disconnect, VFD, starter, motor, terminals) then use their horizontal
 blocks (HCB1_EC3P, HDS1_EC3P, HDR1_EC, HMO1_EC3P, HT0EC_PWR ...), with the same connection points
 turned to the left/right, WD_MLRH as the ladder reference and WD_M's
 RUNGHORV set to H. Line numbers sit left of the bus, wire numbers above
 each wire. The main power sheet keeps its own layout for now.
+
+## Two ladders per sheet
+
+![Motor sheet with two ladders](docs/sheet_two_ladders.png)
+![I/O sheet with two cards](docs/sheet_two_cards.png)
+
+Project tab, **Ladders per sheet** (2 by default). Every sheet after the
+main power sheet (distribution, motors, control power, PLC I/O) splits its
+drawing area into two equal halves side by side, with a ladder in each.
+The main power sheet, title page and index keep the whole sheet.
+
+- **Line references carry on** from the left ladder into the right one, as
+  AutoCAD Electrical numbers a multi-ladder drawing: sheet 10 with four
+  branches a ladder has 1000-1003 on the left and 1004-1007 on the right.
+  Each ladder has its own WD_MLRH / WD_MLRV.
+- **The bus continues** from one ladder to the next: TO LINE 1004 /
+  FROM LINE 1003 on the same sheet, TO SHEET 11 / FROM SHEET 10 across sheets.
+- **One PLC card a ladder:** each card is drawn 2 in wide. Set its size on
+  the Project tab > PLC modules > **Points** (16 or 8). An 8-point card gets
+  an 8-rung ladder; points past the card's size go on a ladder of their own
+  (with a warning).
+- **Sheet titles** join the two ladders' titles: MOTOR POWER - M101 TO M104,
+  M105; PLC I/O - SLOTS 1, 2; CONTROL POWER - XF3000, PS3001.
+- **Auto tags follow the line numbers**, so a distribution branch tagged
+  automatically moves (FU700 on one ladder a sheet is FU604 on two). A
+  transformer's *Fed from* that names the old tag gets an error listing the
+  branch tags there are now.
+- **1** keeps one ladder a sheet. The plain 11x17 title block always has one:
+  half of it is too narrow for a ladder.
 
 ## Main power sheet
 
@@ -551,7 +582,7 @@ a project without them draws exactly as before.
 
 | Transformers | example | notes |
 |---|---|---|
-| Fed from | FU700 | the distribution branch tag (auto tags count). That branch gets the transformer's primary current added and says TO XF3000, SHEET 30. Blank = tapped off the main bus (its amps go in the panel FLA) |
+| Fed from | FU604 | the distribution branch tag (auto tags count). That branch gets the transformer's primary current added and says TO XF3000, SHEET 30. Blank = tapped off the main bus (its amps go in the panel FLA) |
 | Primary V / Secondary V | blank / 120 | blank primary = the supply voltage; 120 / 277 V supplies connect L1-N |
 | Size (VA) | blank | blank = calculated |
 | Other 120V loads (A) | 2 | contactor coils, lights, fans, outlets on the secondary |
@@ -689,6 +720,9 @@ preview; a drawing-area setting comes with the sheet sections in the plan.
 - [x] v0.23: ElecCad ASG border and title block (with logo) is the default on every
   sheet, filled from project data (ACE WD_TB fields); plain 11x17 still selectable;
   new optional Job number / Engineer / Checked by fields
+- [x] v0.24: Two ladders per sheet after the main power sheet (setting), vertical bus by
+  default for motor and distribution sheets, PLC cards 2 in wide with 8 or 16 points
+  (one card a ladder)
 - [ ] Auto-size the motor branches themselves (protection and wire on the motor sheets)
 - [ ] 120VAC control circuits (E-stop strings, contactor coils) and safety at sheet 50
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically

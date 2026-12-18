@@ -17,6 +17,7 @@ its bus to their own motor sheet(s), which say FROM CB600, SHEET 6.
 from __future__ import annotations
 
 from .model import DistBranch, Feeder, PlacedSymbol, Project, Sheet, Terminal, Wire
+from .pages import Pager, link
 from .power_layout import PGEO, phase_xs
 from .symbols import PX2
 from . import sizing as Z
@@ -44,28 +45,28 @@ def dest_y() -> float:
     return PGEO["drive_y"]
 
 
-def build_dist_sheets(project: Project, branches: list[DistBranch], first_sheet: int,
-                      fed_from: str, bus_to: int | None) -> int:
-    """Add the distribution sheets. bus_to: the sheet the main bus continues on
-    after the last one (motors fed straight from the main), or None.
-    Returns the next free sheet number."""
+def build_dist_sheets(project: Project, branches: list[DistBranch], pager: Pager,
+                      fed_from: str, bus_to: int | None) -> None:
+    """Add the distribution ladders. bus_to: the sheet the main bus continues on
+    after the last one (motors fed straight from the main), or None."""
     per = PGEO["branches_per_sheet"]
     chunks = [branches[i:i + per] for i in range(0, len(branches), per)]
-    sheet_no = first_sheet
+    prev = None
     for n, chunk in enumerate(chunks):
+        page = pager.take(per)
         last = n == len(chunks) - 1
-        sheet = Sheet(number=sheet_no, title="POWER DISTRIBUTION", kind="dist",
-                      bus_from=fed_from if n == 0 else f"FROM SHEET {sheet_no - 1}",
-                      bus_to=(f"TO SHEET {sheet_no + 1}" if not last else
-                              f"TO SHEET {bus_to}" if bus_to else ""))
+        sheet = Sheet(number=page.number, ladder=page.ladder, title="POWER DISTRIBUTION", kind="dist",
+                      bus_from=fed_from if prev is None else link(page, prev, prev.base + per - 1, "FROM"),
+                      bus_to=f"TO SHEET {bus_to}" if last and bus_to else "")
+        if prev is not None:
+            project.sheets[-1].bus_to = link(prev, page, page.base, "TO")
         for i, d in enumerate(chunk):
-            f = Feeder(col_ref=sheet_no * 100 + i,
+            f = Feeder(col_ref=page.base + i,
                        x=PGEO["first_branch_x"] + i * PGEO["branch_spacing"], dist=d)
             _fill_feeder(f, project)
             sheet.feeders.append(f)
         project.sheets.append(sheet)
-        sheet_no += 1
-    return sheet_no
+        prev = page
 
 
 def destination(d: DistBranch) -> str:

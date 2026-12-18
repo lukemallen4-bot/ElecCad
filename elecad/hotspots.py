@@ -55,12 +55,26 @@ def _read(dxf_path: Path):
 
 
 def sheet_hotspots(sheet: Sheet, dxf_path: Path, row_of: dict[int, int],
-                   turn=None) -> list[dict]:
+                   turn=None, dx: float = 0.0) -> list[dict]:
     """row_of maps id(model object) -> its row in the motors or I/O table.
-    turn: power_layout.vbus_transform for a vertical bus (branches across)."""
+    turn: power_layout.vbus_transform for a vertical bus (branches across).
+    dx: how far this ladder was moved right (the second ladder on a sheet)."""
+    spots = _sheet_hotspots(sheet, dxf_path, row_of, turn, dx)
+    if dx:
+        _, paper = _read(dxf_path)
+        for s in spots:
+            s["left"] = round(s["left"] + dx / paper[0], 5)
+    return spots
+
+
+def _sheet_hotspots(sheet: Sheet, dxf_path: Path, row_of: dict[int, int],
+                    turn, dx: float) -> list[dict]:
     T = turn or (lambda x, y: (x, y))
     spots: list[dict] = []
     ext, paper = _read(dxf_path)
+    if dx:      # look symbols up where the ladder was drawn before it was moved
+        ext = {(round(x - dx, 3), y): (e[0] - dx, e[1], e[2] - dx, e[3])
+               for (x, y), e in ext.items()}
     if sheet.kind == "power":
         half = PGEO["branch_spacing"] / 2 - 0.05
         y0 = PGEO["bus_y"][-1] - 0.1

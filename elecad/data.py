@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
-from .layout import INPUT_DEVICES, OUTPUT_DEVICES, build_project
+from .layout import CARD_POINTS, INPUT_DEVICES, OUTPUT_DEVICES, build_project
 from .model import DistBranch, IOPoint, Motor, Project
 from . import wiretypes as WT
 from . import titleblock as TB
@@ -35,6 +35,7 @@ from . import main_layout as ML
 from . import dist_layout as DL
 from . import sizing as Z
 from . import control as C
+from . import pages as P
 
 FILE_SUFFIX = ".eccad.json"
 
@@ -95,9 +96,12 @@ PROJECT_FIELDS = [
     _col("date", "Date", hint="blank = today"),
     _col("platform", "PLC platform", "select", ["logix", "siemens"], "logix",
          hint="sets auto-generated addresses"),
-    _col("power_bus", "Power bus", "select", ["horizontal", "vertical"], "horizontal",
-         hint="motor sheets: horizontal = L1-L3 across the top, branches down; "
-              "vertical = L1-L3 down the left, branches across"),
+    _col("power_bus", "Power bus", "select", ["vertical", "horizontal"], "vertical",
+         hint="motor and distribution sheets: vertical = L1-L3 down the left, branches across; "
+              "horizontal = L1-L3 across the top, branches down"),
+    _col("ladders", "Ladders per sheet", "select", P.LADDER_CHOICES, "2",
+         hint="sheets after the main power sheet: 2 = two ladders side by side, "
+              "each half the drawing area (title blocks wider than 11x17 only)"),
     _col("location", "Location", hint="city, state; on the title page"),
     _col("panel", "Panel", hint="e.g. CP-01"),
     _col("job_no", "Job number", hint="title block JOB#"),
@@ -344,7 +348,8 @@ def normalize(data: dict) -> dict:
             "map": {str(k): str(v) for k, v in (tb.get("map") or {}).items()},
             "fixed": {str(k): str(v) for k, v in (tb.get("fixed") or {}).items()},
         }
-    out["modules"] = [{"slot": str(m.get("slot", "")), "catalog": str(m.get("catalog", ""))}
+    out["modules"] = [{"slot": str(m.get("slot", "")), "catalog": str(m.get("catalog", "")),
+                       "points": str(m.get("points", "") or "").strip()}
                       for m in data.get("modules", [])]
     out["control_settings"].update({k: str(v).strip() for k, v in
                                     (data.get("control_settings") or {}).items() if str(v).strip()})
@@ -606,6 +611,10 @@ def validate(data: dict) -> list[Issue]:
             add(Issue("modules", i, "slot", "error", "slot must be a whole number"))
         else:
             module_slots.add(int(m["slot"]))
+        if m["points"] not in ("",) + tuple(CARD_POINTS):
+            add(Issue("modules", i, "points", "error", "must be 8 or 16"))
+    card_size = {int(m["slot"]): int(m["points"]) for m in data["modules"]
+                 if _is_int(m["slot"]) and m["points"] in CARD_POINTS}
 
     # Motors
     seen: dict[str, int] = {}
@@ -751,6 +760,11 @@ def validate(data: dict) -> list[Issue]:
                           f"slot {key[1]} point {key[2]} is also used on row {points[key] + 1}"))
             else:
                 points[key] = i
+            size = card_size.get(key[1], 16)
+            if key[2] >= size:
+                add(Issue("io", i, "point", "warning",
+                          f"point {key[2]} is past the {size}-point card in slot {key[1]}; "
+                          "it goes on another card's ladder"))
             if module_slots and key[1] not in module_slots:
                 add(Issue("io", i, "slot", "warning",
                           f"slot {key[1]} has no module catalog number in Project"))
@@ -759,16 +773,31 @@ def validate(data: dict) -> list[Issue]:
     return issues
 
 
+def ladder_count(data: dict) -> int:
+    """Ladders per sheet: the project's setting, but always one on a sheet no
+    wider than 11x17 (half of one is too narrow for a ladder)."""
+    n = P.ladders(data)
+    if n > 1:
+        try:
+            if TB.paper(TB.resolve(data.get("title_block")))[0] <= TB.PAPER[0] + 0.01:
+                n = 1
+        except Exception:       # a bad template is reported by validate()
+            n = 1
+    return n
+
+
 def dist_tags(data: dict) -> list[tuple[str, int]]:
     """(tag, sheet) of each distribution branch, auto tags included (as
     dist_layout names them: protection + column, e.g. CB603)."""
     sec = data["sections"]
     start = int(sec["distribution"]) if _is_int(sec["distribution"]) else 6
     per = 4
+    pager = P.Pager(start, ladder_count(data))
     out = []
     for i, r in enumerate(data["distribution"]):
-        sheet = start + i // per
-        out.append((r["tag"] or f"{r['protection'] or 'CB'}{sheet * 100 + i % per}", sheet))
+        if i % per == 0:
+            page = pager.take(per)
+        out.append((r["tag"] or f"{r['protection'] or 'CB'}{page.base + i % per}", page.number))
     return out
 
 
@@ -776,7 +805,7 @@ def control_plan(data: dict) -> C.Plan:
     """Transformers, power supplies and 24VDC circuits, placed and sized (data normalized)."""
     sec = data["sections"]
     main = int(sec["main_power"]) if sec["main_sheet"] == "yes" and _is_int(sec["main_power"]) else None
-    return C.plan(data, dist_tags(data), main)
+    return C.plan(data, dist_tags(data), main, ladder_count(data))
 
 
 def _dist_rows(data: dict, plan: C.Plan) -> list[dict]:
@@ -876,7 +905,8 @@ def to_models(data: dict) -> tuple[Project, dict[int, str], list[IOPoint], list[
         wire_format=p["wire_format"] or "{line}",
         power_wire_format=p["power_wire_format"] or "{line}{phase}",
         supply=ML.supply_text({**ML.DEFAULTS, **{k: v for k, v in data["main_power"].items() if v}}),
-        location=p["location"], power_bus=p["power_bus"] or "horizontal", panel=p["panel"], notes=p["notes"],
+        location=p["location"], power_bus=p["power_bus"] or "vertical",
+        ladders=ladder_count(data), panel=p["panel"], notes=p["notes"],
         job_no=p["job_no"], engineer=p["engineer"], checked_by=p["checked_by"],
         sections=dict(data["sections"]),
         main_power=dict(data["main_power"]),
@@ -889,7 +919,8 @@ def to_models(data: dict) -> tuple[Project, dict[int, str], list[IOPoint], list[
         wire_types=[dict(t) for t in data["wire_types"]],
         title_block=TB.resolve(data["title_block"]),
     )
-    modules = {int(m["slot"]): m["catalog"] for m in data["modules"] if _is_int(m["slot"])}
+    modules = {int(m["slot"]): (m["catalog"], int(m["points"] or 16))
+               for m in data["modules"] if _is_int(m["slot"])}
     points = [IOPoint(
         tag=r["tag"], description=r["description"].upper(), io_type=r["io_type"].upper(),
         device=r["device"].upper(), slot=int(r["slot"]), point=int(r["point"]),
@@ -935,8 +966,8 @@ def build(data: dict, out_dir: Path, dwg: bool = False, pdf: str | None = None) 
         area = TB.area(TB.resolve(data.get("title_block")))
     except Exception:          # a bad template is reported by validate()
         area = None
-    vertical = (data.get("project") or {}).get("power_bus") == "vertical"
-    with fitted(area, vertical):
+    pj = normalize(data)["project"]
+    with fitted(area, pj["power_bus"] == "vertical", ladder_count(normalize(data))):
         return _build(data, out_dir, dwg, pdf)
 
 
@@ -979,14 +1010,15 @@ def _build(data: dict, out_dir: Path, dwg: bool, pdf: str | None) -> BuildResult
     row_of = {id(m): i for i, m in enumerate(motors)} | {id(p): i for i, p in enumerate(points)} \
         | {id(d): i for i, d in enumerate(dist)} \
         | {id(o): i for objs in (plan.xfmrs, plan.supplies, plan.circuits) for i, o in enumerate(objs)}
-    for sheet in project.sheets:
-        path = write_sheet(project, sheet, out_dir)
-        result.sheets.append((sheet.number, sheet.title, path))
+    from .pages import LADDER, physical
+    for number, title, ladders in physical(project.sheets):
+        path = write_sheet(project, (number, title, ladders), out_dir)
+        result.sheets.append((number, title, path))
         try:
-            result.hotspots[sheet.number] = sheet_hotspots(sheet, path, row_of,
-                                                          vbus_transform(project))
+            result.hotspots[number] = [h for lad in ladders for h in sheet_hotspots(
+                lad, path, row_of, vbus_transform(project), LADDER["dx"] * lad.ladder)]
         except Exception:     # click-to-edit is a convenience; never block a build
-            result.hotspots[sheet.number] = []
+            result.hotspots[number] = []
         if dwg:
             result.messages.append(_to_dwg(path))
     for path in (write_wire_list(project, out_dir), write_io_report(project, out_dir),

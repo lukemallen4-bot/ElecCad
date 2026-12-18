@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from .model import DistBranch, IOPoint, Motor, PlacedSymbol, Project, Rung, Sheet, Terminal, Wire
+from .pages import Pager, ladders
 from .power_layout import PGEO, build_power_sheets
 
 # ---- Sheet geometry (inches, 11x17 / ANSI B landscape) -----------------
@@ -81,13 +82,16 @@ def section_starts(project: Project) -> dict[str, int]:
             "title_page": sec["title_page"] == "yes", "sheet_index": sec["sheet_index"] == "yes"}
 
 
-def _sheets_for(n: int) -> int:
+def _ladders_for(n: int) -> int:
     per = PGEO["branches_per_sheet"]
     return (n + per - 1) // per
 
 
+CARD_POINTS = ("16", "8")       # PLC card sizes: one card per ladder
+
+
 def build_project(project: Project, points: list[IOPoint],
-                  modules: dict[int, str], motors: list[Motor] = (),
+                  modules: dict[int, tuple[str, int]], motors: list[Motor] = (),
                   dist: list[DistBranch] = (), control=None) -> Project:
     """Title page and index, main power, distribution, motor power sheets, then
     I/O sheets grouped by (I/O type, slot); each section starts at its own
@@ -106,11 +110,15 @@ def build_project(project: Project, points: list[IOPoint],
                                                                    if m.motor_tag.upper() not in fed])]
     groups += [(d, [m for m in motors if fed.get(m.motor_tag.upper()) is d]) for d in dist]
     groups = [(d, ms) for d, ms in groups if ms]
-    sheet_no = sec["motors"]
-    for d, ms in groups:          # where each group's motor sheets start
+    n_ladders = ladders(project)
+    per = PGEO["branches_per_sheet"]
+    plan = Pager(sec["motors"], n_ladders)   # where each group's motor ladders start
+    for d, ms in groups:
+        first = plan.peek()
+        for _ in range(_ladders_for(len(ms))):
+            plan.take(per)
         if d is not None:
-            d.to_sheet = sheet_no
-        sheet_no += _sheets_for(len(ms))
+            d.to_sheet = first.number
     main_bus_motors = bool(groups and groups[0][0] is None)
 
     main_from = f"FROM SHEET {sec['main_power']}" if sec["main_sheet"] else "FROM MAIN DISCONNECT"
@@ -123,18 +131,21 @@ def build_project(project: Project, points: list[IOPoint],
         project.sheets.append(build_main_sheet(project, sec["main_power"], to))
     if dist:
         from .dist_layout import build_dist_sheets
-        end = build_dist_sheets(project, dist, sec["distribution"], main_from,
-                                sec["motors"] if main_bus_motors else None)
+        pager = Pager(sec["distribution"], n_ladders)
+        build_dist_sheets(project, dist, pager, main_from,
+                          sec["motors"] if main_bus_motors else None)
+        end = pager.next_free()
         if end > sec["motors"]:
             raise ValueError(f"the distribution sheets ({sec['distribution']} to {end - 1}) run "
                              f"into the motor sheets at {sec['motors']}; move the motor start "
                              "up on the Project tab")
         main_from = f"FROM SHEET {end - 1}"
-    sheet_no = sec["motors"]
+    pager = Pager(sec["motors"], n_ladders)
     for d, ms in groups:
         src = main_from if d is None else \
             f"FROM {d.tag}, SHEET {next(s.number for s in project.sheets for f in s.feeders if f.dist is d)}"
-        sheet_no = build_power_sheets(project, ms, sheet_no, src)
+        build_power_sheets(project, ms, pager, src)
+    sheet_no = pager.next_free()
     if motors and sheet_no > sec["plc_io"]:
         raise ValueError(f"the motor sheets ({sec['motors']} to {sheet_no - 1}) run into the "
                          f"PLC/IO section at {sec['plc_io']}; move the PLC/IO start up "
@@ -151,39 +162,40 @@ def build_project(project: Project, points: list[IOPoint],
             raise ValueError(f"the control power sheets ({first} to {max(control.sheets)}) run "
                              f"into the PLC/IO section at {sec['plc_io']}")
         build_control_sheets(project, control)
-    sheet_no = sec["plc_io"]
+    pager = Pager(sec["plc_io"], n_ladders)
     groups: dict[tuple[str, int], list[IOPoint]] = defaultdict(list)
     for p in points:
         p.address = make_address(p, project.platform)
         groups[(p.io_type, p.slot)].append(p)
 
-    # Inputs first, then outputs; each in slot order.
+    # Inputs first, then outputs; each in slot order. One card (8 or 16 points)
+    # a ladder.
     order = sorted(groups, key=lambda k: (k[0] != "DI", k[1]))
-    per = GEO["rungs_per_sheet"]
     for key in order:
         io_type, slot = key
-        pts = sorted(groups[key], key=lambda p: p.point)
-        for start in range(0, len(pts), per):
-            chunk = pts[start:start + per]
+        catalog, size = modules.get(slot, ("", 16))
+        by_card: dict[int, list[IOPoint]] = defaultdict(list)
+        for p in groups[key]:
+            by_card[p.point // size].append(p)
+        for card in sorted(by_card):
+            page = pager.take(size)
             kind = "INPUTS" if io_type == "DI" else "OUTPUTS"
             sheet = Sheet(
-                number=sheet_no,
+                number=page.number, ladder=page.ladder,
                 title=f"PLC {kind} - SLOT {slot}",
                 kind="io",
                 io_type=io_type,
                 slot=slot,
-                module_catalog=modules.get(slot, ""),
+                module_catalog=catalog,
             )
-            for i in range(per):
-                line_ref = sheet_no * 100 + i
-                rung = Rung(line_ref=line_ref, y=rung_y(i))
-                io = next((p for p in chunk if p.point % per == i), None)
+            for i in range(size):
+                rung = Rung(line_ref=page.base + i, y=rung_y(i))
+                io = next((p for p in by_card[card] if p.point % size == i), None)
                 if io:
                     rung.io = io
                     _fill_rung(rung, io, project)
                 sheet.rungs.append(rung)
             project.sheets.append(sheet)
-            sheet_no += 1
     return project
 
 

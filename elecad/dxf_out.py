@@ -8,12 +8,14 @@ you add a sibling writer and leave everything else alone.
 from __future__ import annotations
 
 import textwrap
+from dataclasses import replace
 from pathlib import Path
 
 import ezdxf
 from ezdxf.enums import TextEntityAlignment
 
-from .layout import GEO, last_rung_y, supply_y
+from .layout import GEO, supply_y
+from .pages import LADDER, physical
 from .power_layout import PGEO, phase_xs, vbus_transform
 from .model import Project, Sheet
 from . import ace
@@ -76,6 +78,8 @@ def _wire_number(msp, number: str, x: float, y: float, vertical: bool) -> None:
 
 
 def _invisible_block(doc, name: str, values: dict[str, str], visible: dict | None = None):
+    if name in doc.blocks:          # a second ladder on the sheet
+        return doc.blocks.get(name)
     blk = doc.blocks.new(name)
     for tag in values:
         if visible and tag in visible:
@@ -132,7 +136,7 @@ def _draw_ladder_ref(msp, sheet: Sheet) -> None:
         name, first = "WD_MLRH", sheet.rungs[0].line_ref
         at = (GEO["left_rail_x"], GEO["first_rung_y"])
         visible = {"RUNGFIRST": (-0.3, 0, TextEntityAlignment.MIDDLE_RIGHT)}
-        dist, count = GEO["rung_spacing"], GEO["rungs_per_sheet"]
+        dist, count = GEO["rung_spacing"], len(sheet.rungs)
     values = {"RUNGFIRST": str(first), "RUNGDIST": str(dist), "RUNGCNT": str(count)}
     _invisible_block(msp.doc, name, values, visible)
     ref = msp.add_blockref(name, at, dxfattribs={"layer": "LINENO"})
@@ -210,7 +214,7 @@ def _wire_layer(msp, project: Project, key: str, motor=None, wire_type: str = ""
 
 
 def _draw_rails(msp, project: Project, sheet: Sheet) -> None:
-    top, bottom = GEO["rail_top_y"], last_rung_y() - 0.2
+    top, bottom = GEO["rail_top_y"], sheet.rungs[-1].y - 0.2
     lx, rx = GEO["left_rail_x"], GEO["right_rail_x"]
     pos, com = _wire_layer(msp, project, "dc_pos"), _wire_layer(msp, project, "dc_com")
     msp.add_line((lx, top), (lx, bottom), dxfattribs={"layer": pos})
@@ -237,7 +241,7 @@ def _draw_rails(msp, project: Project, sheet: Sheet) -> None:
 def _draw_module(msp, sheet: Sheet) -> None:
     x0, x1 = GEO["module_left_x"], GEO["module_right_x"]
     top = supply_y() + 0.15
-    bottom = last_rung_y() - 0.25
+    bottom = sheet.rungs[-1].y - 0.25
     msp.add_lwpolyline([(x0, bottom), (x1, bottom), (x1, top), (x0, top)],
                        close=True, dxfattribs={"layer": "PLC"})
     label = f"SLOT {sheet.slot}"
@@ -575,28 +579,20 @@ def _set_wire_layers(msp, extra=()) -> None:
                 a.dxf.text = ",".join(layers) or "WIRES"
 
 
-def write_sheet(project: Project, sheet: Sheet, out_dir: Path) -> Path:
-    doc = _new_doc(project)
-    # The sheet size, for previews, PDFs and AutoCAD's drawing limits.
-    w, h = TB.paper(project.title_block)
-    doc.modelspace().reset_limits((0, 0), (w, h))
-    doc.header.custom_vars.append("ELECCAD_PAPER", f"{w:g}x{h:g}")
-    msp = doc.modelspace()
-    _draw_title(msp, project, sheet, len(project.sheets))
-    _draw_wd_m(msp, project, sheet)
+def _draw_ladder(msp, project: Project, sheet: Sheet) -> None:
+    """Everything on the sheet but the title block and WD_M, for one ladder."""
     if sheet.kind in ("title", "index"):
         # Drawn inside a block, so ACE never mistakes the table lines for wires.
         name = "EC_TITLE_PAGE" if sheet.kind == "title" else "EC_SHEET_INDEX"
-        blk = doc.blocks.new(name)
+        blk = msp.doc.blocks.new(name)
         (cover.draw_title_page if sheet.kind == "title" else cover.draw_index)(blk, project, sheet)
         msp.add_blockref(name, (0, 0), dxfattribs={"layer": "TITLE"})
-    elif sheet.kind in ("power", "dist") and vbus_transform(project):
+        return
+    if sheet.kind in ("power", "dist") and vbus_transform(project):
         _draw_vertical_ladder_ref(msp, sheet, vbus_transform(project))
     elif sheet.kind not in ("main", "ac", "dc"):
         _draw_ladder_ref(msp, sheet)
-    if sheet.kind in ("title", "index"):
-        pass
-    elif sheet.kind == "main":
+    if sheet.kind == "main":
         _draw_main(msp, project, sheet)
     elif sheet.kind in ("ac", "dc"):
         _draw_control(msp, project, sheet)
@@ -624,9 +620,35 @@ def write_sheet(project: Project, sheet: Sheet, out_dir: Path) -> Path:
         _draw_rails(msp, project, sheet)
         _draw_module(msp, sheet)
         _draw_rungs(msp, project, sheet)
+
+
+def write_sheet(project: Project, sheet, out_dir: Path) -> Path:
+    """One sheet: a Sheet, or (number, title, ladders) from pages.physical for a
+    sheet with two ladders side by side."""
+    if isinstance(sheet, Sheet):
+        number, title, ladders = sheet.number, sheet.title, [sheet]
+    else:
+        number, title, ladders = sheet
+    doc = _new_doc(project)
+    # The sheet size, for previews, PDFs and AutoCAD's drawing limits.
+    w, h = TB.paper(project.title_block)
+    doc.modelspace().reset_limits((0, 0), (w, h))
+    doc.header.custom_vars.append("ELECCAD_PAPER", f"{w:g}x{h:g}")
+    msp = doc.modelspace()
+    total = len({s.number for s in project.sheets})
+    head = ladders[0] if title == ladders[0].title else replace(ladders[0], title=title)
+    _draw_title(msp, project, head, total)
+    _draw_wd_m(msp, project, ladders[0])
+    for lad in ladders:
+        before = {e.dxf.handle for e in msp}
+        _draw_ladder(msp, project, lad)
+        dx = LADDER["dx"] * lad.ladder
+        if dx:          # the second ladder: drawn like the first, then moved over
+            for e in [e for e in msp if e.dxf.handle not in before]:
+                e.translate(dx, 0, 0)
     for name in WT.custom_layers(project):      # ready to draw on in ACE
         WT.ensure_layer(doc, name)
     _set_wire_layers(msp, WT.custom_layers(project))
-    path = out_dir / f"{project.drawing_prefix}-{sheet.number:03d}.dxf"
+    path = out_dir / f"{project.drawing_prefix}-{number:03d}.dxf"
     doc.saveas(path)
     return path

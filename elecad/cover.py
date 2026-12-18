@@ -103,7 +103,7 @@ def project_summary(project: Project) -> list[tuple[str, str]]:
     rows += [
         ("DRAWING SET", f"{project.drawing_prefix}-001 TO "
                         f"{project.drawing_prefix}-{max(s.number for s in project.sheets):03d}, "
-                        f"{len(project.sheets)} SHEETS"),
+                        f"{len({s.number for s in project.sheets})} SHEETS"),
         ("DRAWN BY", project.drawn_by),
         ("DATE", project.date),
     ]
@@ -168,7 +168,9 @@ def draw_index(msp, project: Project, sheet: Sheet) -> None:
     x0, y0, x1, y1 = area = area_for(project)
     k = _scale(area)
     _t(msp, "SHEET INDEX", (x0 + x1) / 2, y1 - 0.6 * k, 0.3 * k, A.BOTTOM_CENTER)
-    sheets = sorted(project.sheets, key=lambda s: s.number)
+    from types import SimpleNamespace
+    from .pages import physical
+    sheets = [SimpleNamespace(number=n, title=t) for n, t, _ in physical(project.sheets)]
     rh, h = 0.26 * k, 0.11 * k
     top = y1 - 1.1 * k
     per_col = max(1, int((top - y0 - rh) / rh))

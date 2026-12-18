@@ -194,6 +194,17 @@ function renderModules() {
       td.append(inp);
       tr.append(td);
     }
+    // card size: 8 or 16 points, one card a ladder
+    const ptd = document.createElement("td");
+    const sel = document.createElement("select");
+    for (const n of ["16", "8"]) sel.add(new Option(n, n));
+    sel.value = m.points || "16";
+    sel.dataset.section = "modules";
+    sel.dataset.row = i;
+    sel.dataset.name = "points";
+    sel.onchange = () => { m.points = sel.value; changed(); };
+    ptd.append(sel);
+    tr.append(ptd);
     const td = document.createElement("td");
     const del = document.createElement("button");
     del.className = "small";
@@ -1266,7 +1277,7 @@ async function init() {
   });
   $("#addModule").onclick = () => {
     const last = S.data.modules.at(-1);
-    S.data.modules.push({ slot: last && /^\d+$/.test(last.slot) ? String(+last.slot + 1) : "1", catalog: "" });
+    S.data.modules.push({ slot: last && /^\d+$/.test(last.slot) ? String(+last.slot + 1) : "1", catalog: "", points: last ? last.points || "16" : "16" });
     renderModules();
     changed();
   };

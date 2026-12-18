@@ -248,6 +248,7 @@ class Sheet:
     columns: list[Column] = field(default_factory=list)   # main power sheet
     feeders: list[Feeder] = field(default_factory=list)   # distribution sheets
     rails: tuple = ()               # control sheets: rail labels, e.g. ("120VAC", "N")
+    ladder: int = 0                 # which ladder on the sheet: 0 left, 1 right (pages.py)
 
 
 @dataclass
@@ -261,7 +262,9 @@ class Project:
     wire_format: str = "{line}"     # wire number format; {line} = line reference
     power_wire_format: str = "{line}{phase}"   # e.g. 102L1, 102T1
     supply: str = "480VAC 3PH 60HZ"
-    power_bus: str = "horizontal"   # motor sheets: "horizontal" bus (branches down) or "vertical"
+    power_bus: str = "vertical"     # motor / distribution sheets: "vertical" bus (branches across)
+                                    # or "horizontal" (bus across the top, branches down)
+    ladders: int = 2                # ladders per sheet after the main power sheet (pages.py)
     location: str = ""              # e.g. CITY, ST
     panel: str = ""                 # e.g. CP-01
     notes: str = ""                 # general notes for the title page, one per line

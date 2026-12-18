@@ -23,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .model import ControlXfmr, DCCircuit, PowerSupply
+from .pages import Pager, ladders
 from . import sizing as Z
 
 DEFAULTS = {"xfmr_spare": "25", "ps_spare": "25", "ps_efficiency": "85",
@@ -51,8 +52,8 @@ class Plan:
     xfmrs: list[ControlXfmr] = field(default_factory=list)
     supplies: list[PowerSupply] = field(default_factory=list)
     circuits: list[DCCircuit] = field(default_factory=list)
-    ac_sheets: list[tuple] = field(default_factory=list)   # (sheet, xfmr or None, [supplies])
-    dc_sheets: list[tuple] = field(default_factory=list)   # (sheet, supply, [circuits])
+    ac_sheets: list[tuple] = field(default_factory=list)   # (page, xfmr or None, [supplies])
+    dc_sheets: list[tuple] = field(default_factory=list)   # (page, supply, [circuits])
     dist_amps: dict[str, float] = field(default_factory=dict)   # branch tag -> transformer amps
     dist_floor: dict[str, float] = field(default_factory=dict)  # branch tag -> its transformer's primary fuse
     main_amps: float = 0.0          # transformers straight off the main bus
@@ -61,10 +62,11 @@ class Plan:
 
     @property
     def sheets(self) -> list[int]:
-        return [s for s, *_ in self.ac_sheets] + [s for s, *_ in self.dc_sheets]
+        return [pg.number for pg, *_ in self.ac_sheets] + [pg.number for pg, *_ in self.dc_sheets]
 
 
-def plan(data: dict, dist_tags: list[tuple[str, int]], main_sheet: int | None) -> Plan:
+def plan(data: dict, dist_tags: list[tuple[str, int]], main_sheet: int | None,
+         n_ladders: int | None = None) -> Plan:
     """data: normalized project data. dist_tags: (tag, sheet) of each
     distribution branch, auto tags included. main_sheet: the main power sheet
     number, or None if it isn't drawn."""
@@ -79,12 +81,15 @@ def plan(data: dict, dist_tags: list[tuple[str, int]], main_sheet: int | None) -
     mp = data["main_power"]
     main_names = ("L1", "N") if mp["volts"] in ("120", "277") else ("L1", "L2")
     branch_sheet = {t: s for t, s in dist_tags}
+    n = n_ladders or ladders(data)
+    pager = Pager(start, n)
 
-    # Transformers, one sheet each.
+    # Transformers, one ladder each.
     for i, r in enumerate(rows_x):
-        sheet = start + i
+        page = pager.take(AC_RUNGS + 1)
+        sheet = page.number
         x = ControlXfmr(
-            tag=r["tag"] or f"XF{sheet * 100}", description=r["description"],
+            tag=r["tag"] or f"XF{page.base}", description=r["description"],
             fed_from=r["fed_from"], primary=r["primary"] or mp["volts"],
             secondary=r["secondary"] or "120", other_amps=r["other_amps"],
             pri_protection=r["pri_protection"] or "FU", sec_protection=r["sec_protection"] or "FU",
@@ -94,11 +99,12 @@ def plan(data: dict, dist_tags: list[tuple[str, int]], main_sheet: int | None) -
                 x.source = f"FROM {x.fed_from}, SHEET {branch_sheet[x.fed_from]}"
             else:
                 issue("transformers", i, "fed_from", "error",
-                      f"no distribution branch {x.fed_from} (Distribution tab)")
+                      f"no distribution branch {x.fed_from} (Distribution tab); branches: "
+                      + ", ".join(t for t, _ in dist_tags))
         else:
             x.source = "FROM MAIN BUS" + (f", SHEET {main_sheet}" if main_sheet else "")
         p.xfmrs.append(x)
-        p.ac_sheets.append((sheet, x, []))
+        p.ac_sheets.append((page, x, []))
     xtags = {x.tag: k for k, x in enumerate(p.xfmrs)}
     if len(xtags) < len(p.xfmrs):
         seen = set()
@@ -109,7 +115,7 @@ def plan(data: dict, dist_tags: list[tuple[str, int]], main_sheet: int | None) -
 
     if rows_p and not p.xfmrs:
         # No transformer: the supplies run straight off the main supply.
-        p.ac_sheets.append((start, None, []))
+        p.ac_sheets.append((pager.take(AC_RUNGS + 1), None, []))
         p.main_rails = main_names
         if mp["volts"] not in MAIN_FED_VOLTS:
             issue("power_supplies", -1, "fed_from", "error",
@@ -129,8 +135,9 @@ def plan(data: dict, dist_tags: list[tuple[str, int]], main_sheet: int | None) -
                       f"no transformer {r['fed_from']} (Transformers table)")
         groups.append(k)
     for i, (r, k) in enumerate(zip(rows_p, groups)):
-        sheet, x, on = p.ac_sheets[k] if p.ac_sheets else (start, None, [])
-        line = sheet * 100 + 1 + len(on) * rung_step(groups.count(k), AC_RUNGS)
+        page, x, on = p.ac_sheets[k]
+        sheet = page.number
+        line = page.base + 1 + len(on) * rung_step(groups.count(k), AC_RUNGS)
         ps = PowerSupply(tag=r["tag"] or f"PS{line}", description=r["description"],
                          fed_from=x.tag if x else "", volts=r["volts"] or "24",
                          load_amps=r["load_amps"], protection=r["protection"] or "CB",
@@ -147,15 +154,19 @@ def plan(data: dict, dist_tags: list[tuple[str, int]], main_sheet: int | None) -
             issue("power_supplies", i, "tag", "error", f"also on row {ptags[ps.tag] + 1}")
         ptags.setdefault(ps.tag, i)
 
-    # 24VDC sheets, one per supply.
-    after = start + len(p.ac_sheets)
-    dc0 = int(sec["dc_power"]) if str(sec.get("dc_power", "")).isdigit() else after
-    for j, ps in enumerate(p.supplies):
-        ps.dc_sheet = dc0 + j
-        p.dc_sheets.append((ps.dc_sheet, ps, []))
-    if p.dc_sheets and p.ac_sheets and dc0 < after and dc0 + len(p.dc_sheets) > start:
+    # 24VDC ladders, one per supply: after the 120VAC ones, or from their own start.
+    after = pager.next_free()
+    if str(sec.get("dc_power", "")).isdigit():
+        pager = Pager(int(sec["dc_power"]), n)
+    for ps in p.supplies:
+        page = pager.take(DC_RUNGS + 1)
+        ps.dc_sheet = page.number
+        p.dc_sheets.append((page, ps, []))
+    ac_nums = {pg.number for pg, *_ in p.ac_sheets}
+    dc_nums = [pg.number for pg, *_ in p.dc_sheets]
+    if str(sec.get("dc_power", "")).isdigit() and ac_nums & set(dc_nums):
         issue("sections", -1, "dc_power", "error",
-              f"24VDC sheets ({dc0} to {dc0 + len(p.dc_sheets) - 1}) overlap the 120VAC sheets "
+              f"24VDC sheets ({dc_nums[0]} to {dc_nums[-1]}) overlap the 120VAC sheets "
               f"({start} to {after - 1})")
 
     # 24VDC circuits, a rung each on their supply's sheet.
@@ -171,8 +182,9 @@ def plan(data: dict, dist_tags: list[tuple[str, int]], main_sheet: int | None) -
         if not p.supplies:
             issue("dc_circuits", i, "supply", "error", "add a power supply first")
             continue
-        sheet, ps, on = p.dc_sheets[k]
-        line = sheet * 100 + 1 + len(on) * rung_step(groups.count(k), DC_RUNGS)
+        page, ps, on = p.dc_sheets[k]
+        sheet = page.number
+        line = page.base + 1 + len(on) * rung_step(groups.count(k), DC_RUNGS)
         prot = r["protection"] or "CB"
         c = DCCircuit(tag=r["tag"] or f"{prot}{line}", description=r["description"],
                       supply=ps.tag, amps=r["amps"], protection=prot, to=r["to"],

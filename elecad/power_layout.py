@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 
 from .model import Branch, Motor, PlacedSymbol, Project, Sheet, Terminal, Wire
+from .pages import Pager, link
 
 PGEO = {
     "branches_per_sheet": 4,
@@ -51,7 +52,8 @@ def vbus_transform(project: Project):
     if getattr(project, "power_bus", "horizontal") != "vertical":
         return None
     from .cover import area_for
-    ax0, _, _, ay1 = area_for(project)
+    from .pages import LADDER
+    ax0, _, _, ay1 = LADDER["area"] or area_for(project)
     x0, y0 = ax0 + 0.75, ay1 - 0.95
     bus0, first = PGEO["bus_y"][0], PGEO["first_branch_x"]
     return lambda x, y: (x0 + (bus0 - y), y0 - (x - first))
@@ -71,29 +73,31 @@ def _number(tag: str) -> str:
     return digits or tag
 
 
-def build_power_sheets(project: Project, motors: list[Motor], first_sheet: int,
-                       fed_from: str = "FROM MAIN DISCONNECT") -> int:
-    """Add power sheets to the project. Returns the next free sheet number."""
+def build_power_sheets(project: Project, motors: list[Motor], pager: Pager,
+                       fed_from: str = "FROM MAIN DISCONNECT") -> None:
+    """Add power ladders to the project, each on the pager's next ladder."""
     per = PGEO["branches_per_sheet"]
     chunks = [motors[i:i + per] for i in range(0, len(motors), per)]
-    sheet_no = first_sheet
+    prev = None
     for n, chunk in enumerate(chunks):
+        page = pager.take(per)
         sheet = Sheet(
-            number=sheet_no,
+            number=page.number, ladder=page.ladder,
             title=(f"MOTOR POWER - {chunk[0].motor_tag}" if len(chunk) == 1 else
                    f"MOTOR POWER - {chunk[0].motor_tag} TO {chunk[-1].motor_tag}"),
             kind="power",
-            bus_from=(fed_from if n == 0 else f"FROM SHEET {sheet_no - 1}"),
-            bus_to=(f"TO SHEET {sheet_no + 1}" if n < len(chunks) - 1 else ""),
+            bus_from=(fed_from if prev is None else link(page, prev, prev.base + per - 1, "FROM")),
         )
+        if prev is not None:
+            last = project.sheets[-1]
+            last.bus_to = link(prev, page, page.base, "TO")
         for i, motor in enumerate(chunk):
             cx = PGEO["first_branch_x"] + i * PGEO["branch_spacing"]
-            branch = Branch(col_ref=sheet_no * 100 + i, x=cx, motor=motor)
+            branch = Branch(col_ref=page.base + i, x=cx, motor=motor)
             _fill_branch(branch, project)
             sheet.branches.append(branch)
         project.sheets.append(sheet)
-        sheet_no += 1
-    return sheet_no
+        prev = page
 
 
 PROTECTION_SYMBOL = {"CB": "CB3", "FU": "FU3", "MCP": "MCP3"}

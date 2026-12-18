@@ -13,6 +13,7 @@ from .layout import GEO
 from .power_layout import PGEO
 from .main_layout import MGEO
 from .ctrl_layout import CGEO
+from .pages import LADDER
 
 # Where the 11x17 layout draws (inches): left, bottom, right, top.
 SOURCE = (0.75, 1.5, 15.25, 10.5)
@@ -41,27 +42,55 @@ VBUS_BRANCH_SPACING = 2.0     # vertical bus: branches stacked down the sheet
 _ALONG_BRANCH = ("col_ref_y", "prot_y", "disc_y", "drive_y", "motor_y")
 
 
+LADDER_GAP = 0.5      # between the two ladders on a sheet
+CARD_W = 2.0          # PLC card width, whatever the sheet size
+
+
+def ladder_area(area, ladders: int):
+    """(first ladder's area, distance to the next): the drawing area split
+    into equal halves side by side, or the whole of it for one ladder."""
+    x0, y0, x1, y1 = area
+    if ladders < 2:
+        return area, 0.0
+    w = _snap((x1 - x0 - LADDER_GAP) / 2)
+    return (x0, y0, x0 + w, y1), w + LADDER_GAP
+
+
 @contextmanager
-def fitted(area: tuple[float, float, float, float] | None, vertical_bus: bool = False):
-    """Spread the layout over `area` for the duration of a build. With a
-    vertical bus the motor branches run across the sheet, so they're stacked
-    closer and their length follows the sheet's width."""
+def fitted(area: tuple[float, float, float, float] | None, vertical_bus: bool = False,
+           ladders: int = 1):
+    """Spread the layout over `area` for the duration of a build. With two
+    ladders a sheet, motor, distribution, control and I/O ladders are laid out
+    in the left half (the DXF writer moves the second one over); the main power
+    sheet keeps the whole area. With a vertical bus the motor branches run
+    across the ladder, so they're stacked closer and their length follows its
+    width."""
     with _lock:
-        if not area and not vertical_bus:
+        if not area and not vertical_bus and ladders < 2:
             yield
             return
-        saved = dict(GEO), dict(PGEO), dict(MGEO), dict(CGEO)
+        saved = dict(GEO), dict(PGEO), dict(MGEO), dict(CGEO), dict(LADDER)
         sx0, sy0, sx1, sy1 = SOURCE
-        tx0, ty0, tx1, ty1 = area or SOURCE
+        full = area or SOURCE
+        lad, dx = ladder_area(full, ladders)
+        tx0, ty0, tx1, ty1 = lad
         kx, ky = (tx1 - tx0) / (sx1 - sx0), (ty1 - ty0) / (sy1 - sy0)
         fx = lambda v: _snap(tx0 + (v - sx0) * kx)
         fy = lambda v: _snap(ty0 + (v - sy0) * ky)
+        mx0, my0, mx1, my1 = full          # the main power sheet: the whole area
+        mkx, mky = (mx1 - mx0) / (sx1 - sx0), (my1 - my0) / (sy1 - sy0)
+        mfx = lambda v: _snap(mx0 + (v - sx0) * mkx)
+        mfy = lambda v: _snap(my0 + (v - sy0) * mky)
+        LADDER.update(n=ladders, dx=dx, area=lad)
         try:
+            card_mid = (GEO["module_left_x"] + GEO["module_right_x"]) / 2
             for k in _GEO_X:
                 GEO[k] = fx(GEO[k])
             for k in _GEO_Y:
                 GEO[k] = fy(GEO[k])
             GEO["rung_spacing"] = _snap(GEO["rung_spacing"] * ky)
+            card = fx(card_mid)             # the PLC card stays 2 in wide
+            GEO["module_left_x"], GEO["module_right_x"] = card - CARD_W / 2, card + CARD_W / 2
             for k in _PGEO_X:
                 PGEO[k] = fx(PGEO[k])
             for k in _PGEO_Y:
@@ -70,10 +99,10 @@ def fitted(area: tuple[float, float, float, float] | None, vertical_bus: bool = 
             PGEO["bus_y"] = tuple(round(fy(top) - (top - y), 4) for y in PGEO["bus_y"])
             PGEO["branch_spacing"] = _snap(PGEO["branch_spacing"] * kx)
             for k in _MGEO_X:
-                MGEO[k] = fx(MGEO[k])
+                MGEO[k] = mfx(MGEO[k])
             for k in _MGEO_Y:
-                MGEO[k] = fy(MGEO[k])
-            MGEO["dev_spacing"] = _snap(MGEO["dev_spacing"] * kx)
+                MGEO[k] = mfy(MGEO[k])
+            MGEO["dev_spacing"] = _snap(MGEO["dev_spacing"] * mkx)
             for k in _CGEO_X:
                 CGEO[k] = fx(CGEO[k])
             for k in _CGEO_Y:
@@ -81,7 +110,7 @@ def fitted(area: tuple[float, float, float, float] | None, vertical_bus: bool = 
             CGEO["rung_spacing"] = _snap(CGEO["rung_spacing"] * ky)
             for k in ("line_tap_y", "bus_y"):
                 top = MGEO[k][0]
-                MGEO[k] = tuple(round(fy(top) - (top - y), 4) for y in MGEO[k])
+                MGEO[k] = tuple(round(mfy(top) - (top - y), 4) for y in MGEO[k])
             if vertical_bus:
                 # Positions along a branch become distances across the sheet (x);
                 # branches stack down it (y). power_layout.vbus_transform turns them.
@@ -104,3 +133,4 @@ def fitted(area: tuple[float, float, float, float] | None, vertical_bus: bool = 
             PGEO.clear(); PGEO.update(saved[1])
             MGEO.clear(); MGEO.update(saved[2])
             CGEO.clear(); CGEO.update(saved[3])
+            LADDER.clear(); LADDER.update(saved[4])

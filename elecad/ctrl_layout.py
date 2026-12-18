@@ -32,6 +32,7 @@ from __future__ import annotations
 
 from .control import AC_RUNGS, DC_RUNGS, Plan, settings
 from .layout import GEO
+from .pages import Page
 from .model import Column, ControlXfmr, DCCircuit, PlacedSymbol, PowerSupply, Project, Rung, Sheet, Wire
 from .symbols import PX2
 from . import sizing as Z
@@ -71,9 +72,9 @@ def dc_rung_y(i: int) -> float:
 
 def build_control_sheets(project: Project, plan: Plan) -> None:
     """Add the 120VAC and 24VDC sheets in sheet-number order."""
-    sheets = [_ac_sheet(project, n, x, sups, plan) for n, x, sups in plan.ac_sheets]
-    sheets += [_dc_sheet(project, n, ps, circuits) for n, ps, circuits in plan.dc_sheets]
-    project.sheets += sorted(sheets, key=lambda s: s.number)
+    sheets = [_ac_sheet(project, pg, x, sups, plan) for pg, x, sups in plan.ac_sheets]
+    sheets += [_dc_sheet(project, pg, ps, circuits) for pg, ps, circuits in plan.dc_sheets]
+    project.sheets += sorted(sheets, key=lambda s: (s.number, s.ladder))
 
 
 def _fmt(project: Project, line: int, phase: str) -> str:
@@ -94,13 +95,13 @@ def _rails(project: Project, sheet: Sheet, top: float, first: float, count: int,
     return lx, rx
 
 
-def _ac_sheet(project: Project, number: int, x: ControlXfmr | None,
+def _ac_sheet(project: Project, page: Page, x: ControlXfmr | None,
               supplies: list[PowerSupply], plan: Plan) -> Sheet:
     g = CGEO
     cs = settings(project.control)
-    col = Column(col_ref=number * 100, x=g["xf_x"], side="XFMR", owner=x)
+    col = Column(col_ref=page.base, x=g["xf_x"], side="XFMR", owner=x)
     title = f"CONTROL POWER - {x.tag}" if x else "CONTROL POWER"
-    sheet = Sheet(number=number, title=title, kind="ac", columns=[col])
+    sheet = Sheet(number=page.number, ladder=page.ladder, title=title, kind="ac", columns=[col])
     xs = tuple(col.x + dx for dx in PX2)
     top = g["ac_rail_y"]
     if x is None:
@@ -166,7 +167,7 @@ def _ac_sheet(project: Project, number: int, x: ControlXfmr | None,
                         (xs[0], "ac_ctrl", hot_label), (xs[1], "ac_neu", neu_label))
 
     for i in range(AC_RUNGS):
-        line = number * 100 + 1 + i
+        line = page.base + 1 + i
         rung = Rung(line_ref=line, y=ac_rung_y(i))
         ps = next((p for p in supplies if p.line == line), None)
         if ps:
@@ -195,11 +196,12 @@ def _ps_rung(project: Project, rung: Rung, ps: PowerSupply, lx: float, rx: float
     rung.wires.append(Wire("", (g["dev_x"] + PS_HALF, y), (rx, y), f"{ps.tag}:N", neu, wtype=neu_type))
 
 
-def _dc_sheet(project: Project, number: int, ps: PowerSupply, circuits: list[DCCircuit]) -> Sheet:
+def _dc_sheet(project: Project, page: Page, ps: PowerSupply, circuits: list[DCCircuit]) -> Sheet:
     g = CGEO
     cs = settings(project.control)
-    col = Column(col_ref=number * 100, x=g["xf_x"], side="PS", owner=ps)
-    sheet = Sheet(number=number, title=f"{ps.volts}VDC POWER - {ps.tag}", kind="dc", columns=[col])
+    col = Column(col_ref=page.base, x=g["xf_x"], side="PS", owner=ps)
+    sheet = Sheet(number=page.number, ladder=page.ladder, title=f"{ps.volts}VDC POWER - {ps.tag}",
+                  kind="dc", columns=[col])
     pos, com = f"+{ps.volts}VDC", "0VDC"
     col.symbols.append(PlacedSymbol("PSDC", col.x, g["ps_y"], ps.tag, ps.description.upper(),
                                     {"RATING": f"{ps.volts}VDC {ps.rated_amps}".strip(),
@@ -215,7 +217,7 @@ def _dc_sheet(project: Project, number: int, ps: PowerSupply, circuits: list[DCC
     lx, _ = _rails(project, sheet, top, g["dc_first_rung"], DC_RUNGS,
                    (xp, "dc_pos", pos), (xm, "dc_com", com))
     for i in range(DC_RUNGS):
-        line = number * 100 + 1 + i
+        line = page.base + 1 + i
         rung = Rung(line_ref=line, y=dc_rung_y(i))
         c = next((c for c in circuits if c.line == line), None)
         if c:
