@@ -8,6 +8,13 @@ wire_format = "{line}"    # e.g. "W{line}" -> W103
 power_wire_format = "{line}{phase}"   # -> 100L1, 100T1
 supply = "480VAC 3PH 60HZ"
 
+[plc]                     # the controller (optional; blank catalog = no rack layout)
+tag = "PLC1"
+catalog = "1756-L83E"
+description = "CONTROLLOGIX 5580 CONTROLLER"
+slot = "0"
+ip = "192.168.1.10"
+
 [modules]                 # slot number = catalog number shown on the card
 1 = "1756-IB16"
 2 = "1756-OB16E"

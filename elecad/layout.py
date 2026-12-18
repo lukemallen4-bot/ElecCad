@@ -163,6 +163,11 @@ def build_project(project: Project, points: list[IOPoint],
                              f"into the PLC/IO section at {sec['plc_io']}")
         build_control_sheets(project, control)
     pager = Pager(sec["plc_io"], n_ladders)
+    from .plc_layout import fill_rack, rack_sheet, wants_rack
+    rack = None
+    if wants_rack(project):     # the controller and its cards, first in the PLC/IO section
+        rack = rack_sheet(project, pager.take(0))
+        project.sheets.append(rack)
     groups: dict[tuple[str, int], list[IOPoint]] = defaultdict(list)
     for p in points:
         p.address = make_address(p, project.platform)
@@ -196,6 +201,8 @@ def build_project(project: Project, points: list[IOPoint],
                     _fill_rung(rung, io, project)
                 sheet.rungs.append(rung)
             project.sheets.append(sheet)
+    if rack is not None:
+        fill_rack(project, rack, modules)
     return project
 
 

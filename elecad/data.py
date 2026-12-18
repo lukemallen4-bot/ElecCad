@@ -8,6 +8,7 @@ A project is plain JSON (saved as *.eccad.json):
     {
       "project":   {"name": ..., "customer": ..., "drawing_prefix": "E", ...},
       "terminals": {"inputs": "TB1", "outputs": "TB2", "power": "TBP", "numbering": "sequential"},
+      "plc":       {"tag": "PLC1", "catalog": "1769-L33ER", "slot": "0", ...},
       "modules":   [{"slot": 1, "catalog": "1756-IB16"}, ...],
       "motors":    [{"motor_tag": "M101", "hp": "5", ...}, ...],
       "io":        [{"tag": "PB100", "io_type": "DI", ...}, ...]
@@ -276,6 +277,21 @@ SECTION_FIELDS = [
          hint="line references are sheet x 100, so sheet 70 has lines 7000 to 7015"),
 ]
 
+# The PLC controller (I/O tab, above the cards). Every field is optional: a
+# project without a controller catalog number draws no rack layout.
+PLC_FIELDS = [
+    _col("tag", "Controller tag", default="PLC1"),
+    _col("catalog", "Controller catalog no.",
+         hint="e.g. 1769-L33ER, 5069-L320ER, 6ES7 515-2AM02-0AB0; blank = no controller drawn"),
+    _col("description", "Description", hint="e.g. COMPACTLOGIX 5380 CONTROLLER"),
+    _col("slot", "Controller slot", "int", default="0",
+         hint="Logix: usually 0; Siemens S7: usually 1. No card can use this slot"),
+    _col("ip", "IP address", hint="e.g. 192.168.1.10"),
+    _col("rack_layout", "Rack layout", "select", ["yes", "no"], "yes",
+         hint="a rack layout at the start of the PLC/IO sheets: the controller and each card "
+              "in slot order, with the sheets its I/O is on"),
+]
+
 TERMINAL_FIELDS = [
     _col("inputs", "Input strip", default="TB1", hint="blank = no terminals"),
     _col("outputs", "Output strip", default="TB2"),
@@ -288,6 +304,7 @@ SCHEMA = {
     "io": IO_COLUMNS,
     "project": PROJECT_FIELDS,
     "terminals": TERMINAL_FIELDS,
+    "plc": PLC_FIELDS,
     "sections": SECTION_FIELDS,
     "main_power": MAIN_FIELDS,
     "main_devices": MAIN_DEVICE_COLUMNS,
@@ -314,6 +331,7 @@ def empty_project() -> dict:
     return {
         "project": {f["name"]: f["default"] for f in PROJECT_FIELDS},
         "terminals": {f["name"]: f["default"] for f in TERMINAL_FIELDS},
+        "plc": {f["name"]: f["default"] for f in PLC_FIELDS},
         "sections": {f["name"]: f["default"] for f in SECTION_FIELDS},
         "main_power": {f["name"]: f["default"] for f in MAIN_FIELDS},
         "main_devices": [],
@@ -337,6 +355,11 @@ def normalize(data: dict) -> dict:
     out = empty_project()
     out["project"].update({k: str(v) for k, v in data.get("project", {}).items()})
     out["terminals"].update({k: str(v) for k, v in data.get("terminals", {}).items()})
+    out["plc"].update({k: str(v).strip() if k == "description" else str(v).strip().upper()
+                       for k, v in (data.get("plc") or {}).items()
+                       if k in out["plc"] and str(v).strip()})
+    for k in ("rack_layout",):
+        out["plc"][k] = out["plc"][k].lower()
     out["sections"].update({k: str(v).strip() for k, v in data.get("sections", {}).items()
                             if str(v).strip()})
     given = {k: str(v).strip() for k, v in data.get("main_power", {}).items()}
@@ -469,6 +492,7 @@ def settings_from_toml(text: str) -> dict:
     data = empty_project()
     data["project"].update({k: str(v) for k, v in cfg.get("project", {}).items()})
     data["terminals"].update({k: str(v) for k, v in cfg.get("terminals", {}).items()})
+    data["plc"].update({k: str(v) for k, v in cfg.get("plc", {}).items()})
     data["sections"].update({k: str(v) for k, v in cfg.get("sections", {}).items()})
     data["main_power"].update({k: str(v) for k, v in cfg.get("main_power", {}).items()})
     data["main_devices"] = [{k: str(v) for k, v in d.items()} for d in cfg.get("main_devices", [])]
@@ -488,7 +512,7 @@ def settings_from_toml(text: str) -> dict:
 
 @dataclass
 class Issue:
-    table: str          # "motors", "io", "project", "terminals", "wires", "wire_types", "modules"
+    table: str          # "motors", "io", "project", "terminals", "wires", "wire_types", "modules", "plc"
     row: int            # row index in that table (-1 = not a row)
     field: str          # column name ("" = whole row)
     level: str          # "error" (blocks generating) or "warning"
@@ -677,6 +701,20 @@ def _validate(data: dict) -> list[Issue]:
             module_slots.add(int(m["slot"]))
         if m["points"] not in ("",) + tuple(CARD_POINTS):
             add(Issue("modules", i, "points", "error", "must be 8 or 16"))
+    plc = data["plc"]
+    cpu_slot = None
+    if plc["slot"] and not _is_int(plc["slot"]):
+        add(Issue("plc", -1, "slot", "error", "slot must be a whole number"))
+    elif plc["catalog"]:          # a controller is in the rack: no card in its slot
+        cpu_slot = int(plc["slot"] or 0)
+        for i, m in enumerate(data["modules"]):
+            if _is_int(m["slot"]) and int(m["slot"]) == cpu_slot:
+                add(Issue("modules", i, "slot", "error",
+                          f"slot {cpu_slot} is the controller's ({plc['tag'] or 'PLC'})"))
+    if plc["rack_layout"] not in ("yes", "no"):
+        add(Issue("plc", -1, "rack_layout", "error", "must be yes or no"))
+    if plc["ip"] and not re.fullmatch(r"(\d{1,3})(\.\d{1,3}){3}", plc["ip"]):
+        add(Issue("plc", -1, "ip", "warning", "doesn't look like an IP address (e.g. 192.168.1.10)"))
     card_size = {int(m["slot"]): int(m["points"]) for m in data["modules"]
                  if _is_int(m["slot"]) and m["points"] in CARD_POINTS}
 
@@ -849,9 +887,12 @@ def _validate(data: dict) -> list[Issue]:
                 add(Issue("io", i, "point", "warning",
                           f"point {key[2]} is past the {size}-point card in slot {key[1]}; "
                           "it goes on another card's ladder"))
-            if module_slots and key[1] not in module_slots:
+            if key[1] == cpu_slot:
+                add(Issue("io", i, "slot", "error",
+                          f"slot {key[1]} is the controller's; I/O goes on a card's slot"))
+            elif module_slots and key[1] not in module_slots:
                 add(Issue("io", i, "slot", "warning",
-                          f"slot {key[1]} has no module catalog number in Project"))
+                          f"slot {key[1]} has no card catalog number (PLC, top of the I/O tab)"))
         if not r["description"]:
             add(Issue("io", i, "description", "warning", "description is blank"))
     return issues
@@ -1021,6 +1062,7 @@ def to_models(data: dict) -> tuple[Project, dict[int, str], list[IOPoint], list[
         wires=dict(data["wires"]),
         wire_types=[dict(t) for t in data["wire_types"]],
         title_block=TB.resolve(data["title_block"]),
+        plc=dict(data["plc"]),
     )
     modules = {int(m["slot"]): (m["catalog"], int(m["points"] or 16))
                for m in data["modules"] if _is_int(m["slot"])}

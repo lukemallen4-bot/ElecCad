@@ -1,4 +1,4 @@
-# ElecCAD v0.29
+# ElecCAD v0.30
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -55,9 +55,11 @@ else still works, and the app tells you what to install.
 
 - **Tabs:** Project, Main power, Distribution, Motors, I/O, Terminals, Sheets.
 - **Project tab:** title block (ElecCad ASG by default, the plain 11x17 one, or
-  your own), job number / engineer / checked by, PLC platform, wire number formats, terminal
-  strips, PLC modules (slot, catalog number and 8 or 16 points), power bus
-  (vertical by default) and ladders per sheet (2 by default).
+  your own), job number / engineer / checked by, wire number formats, terminal
+  strips, power bus (vertical by default) and ladders per sheet (2 by default).
+- **I/O tab, top:** the PLC: platform (Logix or Siemens, sets auto addresses), the
+  **controller** (tag, catalog number, description, slot, IP address, rack layout yes/no)
+  and the **I/O cards** (slot, catalog number and 8 or 16 points), above the I/O list.
 - **Motors and I/O tabs:**
   - editable tables, with dropdowns for starter, protection, mounting,
     DI/DO and device (the device list follows DI/DO)
@@ -447,6 +449,25 @@ never decoration. `tests/check_connections.py` fails if any wiring is off a wire
 layer (the one wire layer named in `WD_M` `WIRELAYS`, or a wire-type layer), has its own color, sits on a layer whose color doesn't match its name, or
 isn't listed in `WD_M` `WIRELAYS`.
 
+## PLC controller and rack layout
+
+![PLC controller and I/O cards on the I/O tab](docs/app_plc.png)
+
+The top of the I/O tab sets up the PLC: platform, the controller and the I/O cards.
+Every field is optional. Enter a **controller catalog number** (e.g. 1769-L33ER,
+1756-L83E, 6ES7 515-2AM02-0AB0) and the PLC/IO sheets start with a rack layout:
+
+![PLC rack layout](docs/sheet_rack.png)
+
+- The controller is a `PLC_CPU` block with TAG1 (tag), CAT (catalog), DESC1
+  (description) and DESC2 (IP) attributes; each card shows its catalog number,
+  its points and type, and the sheets its I/O is drawn on (SH 70).
+- It takes the first ladder of the PLC/IO section, so with two ladders a sheet the
+  first card sits beside it. Turn it off with **Rack layout = no**.
+- **Controller slot** (Logix usually 0, Siemens S7 usually 1): no card or I/O row
+  can use it. The title page lists the controller.
+- More slots than fit across the ladder wrap onto a second row.
+
 ## Title page, sheet index and sheet sections
 
 ![Title page](docs/app_title_page.png)
@@ -454,8 +475,8 @@ isn't listed in `WD_M` `WIRELAYS`.
 Every drawing set starts with two sheets built from the project data:
 
 - **Sheet 1, title page:** project name, customer, location, panel, then a
-  project data table (power supply, control voltage, PLC platform and
-  modules, motor count and total HP, I/O point counts, drawing set range,
+  project data table (power supply, control voltage, PLC platform, controller
+  and modules, motor count and total HP, I/O point counts, drawing set range,
   drawn by, date) and your **General notes**, numbered. Location, panel and
   notes are on the Project tab.
 - **Sheet 2, sheet index:** every sheet with its number, drawing number and
@@ -520,7 +541,7 @@ The main power sheet, title page and index keep the whole sheet.
 - **The bus continues** from one ladder to the next: TO LINE 1004 /
   FROM LINE 1003 on the same sheet, TO SHEET 11 / FROM SHEET 10 across sheets.
 - **One PLC card a ladder:** each card is drawn 2 in wide. Set its size on
-  the Project tab > PLC modules > **Points** (16 or 8). An 8-point card gets
+  the I/O tab > I/O cards > **Points** (16 or 8). An 8-point card gets
   an 8-rung ladder; points past the card's size go on a ladder of their own
   (with a warning).
 - **Sheet titles** join the two ladders' titles: MOTOR POWER - M101 TO M104,
@@ -816,6 +837,11 @@ preview; a drawing-area setting comes with the sheet sections in the plan.
   their own power sheets, fed from a distribution branch, with a PWS auto group (15A branch,
   12A max); protection NONE for loads a distribution branch protects; the 120VAC supply
   symbol now shows its ground, DC OK contact and "120VAC, 24VDC, 240W" inside
+- [x] v0.30: PLC setup moved to the top of the I/O tab, with the **controller** (tag, catalog
+  no., description, slot, IP). With a controller catalog number the PLC/IO section starts
+  with a **PLC rack layout** ladder: controller (PLC_CPU block, TAG1/CAT/DESC1/DESC2) and
+  every card in slot order with its catalog no., points and the sheets its I/O is on. No
+  card or I/O row may use the controller's slot. Title page lists the controller
 - [ ] Auto-size the motor branches themselves (protection and wire on the motor sheets)
 - [ ] 120VAC control circuits (E-stop strings, contactor coils) and safety at sheet 50
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically

@@ -287,6 +287,84 @@ def _draw_module(msp, sheet: Sheet) -> None:
                   align=TextEntityAlignment.MIDDLE_RIGHT)
 
 
+def _vtext(msp, s, x, y, h=0.08, layer="PLC"):
+    """Text up the page (rotated 90), centered on (x, y): module boxes are tall and narrow."""
+    t = msp.add_text(s, height=h, dxfattribs={"layer": layer, "rotation": 90})
+    t.set_placement((x, y), align=TextEntityAlignment.MIDDLE_CENTER)
+    return t
+
+
+def _cpu_block(doc, w: float, h: float, k: float = 1.0) -> str:
+    """The controller: a box with ACE-style attributes (TAG1, CAT, DESC1, DESC2 = IP)
+    written up the box, so it can be edited with ATTEDIT and picked up by tag."""
+    name = "PLC_CPU"
+    if name in doc.blocks:      # one size a project (the second ladder reuses it)
+        return name
+    blk = doc.blocks.new(name)
+    blk.add_lwpolyline([(-w / 2, 0), (w / 2, 0), (w / 2, h), (-w / 2, h)], close=True)
+    blk.add_lwpolyline([(-w / 2 + 0.04, 0.04), (w / 2 - 0.04, 0.04), (w / 2 - 0.04, h - 0.04),
+                        (-w / 2 + 0.04, h - 0.04)], close=True)      # double line: the controller
+    for tag, x, th in (("TAG1", -0.3 * w, 0.12), ("CAT", -0.1 * w, 0.1),
+                       ("DESC1", 0.1 * w, 0.08), ("DESC2", 0.3 * w, 0.08)):
+        a = blk.add_attdef(tag, (x, h / 2), dxfattribs={"height": round(th * k, 3), "rotation": 90})
+        a.set_placement((x, h / 2), align=TextEntityAlignment.MIDDLE_CENTER)
+    for tag in ("FAMILY", "MFG", "INST", "LOC"):
+        blk.add_attdef(tag, (0, 0), dxfattribs={"height": 0.04, "flags": INVISIBLE})
+    return name
+
+
+def _draw_rack(msp, project: Project, sheet: Sheet) -> None:
+    """PLC rack layout: one box a slot, controller first, wrapping onto more rows
+    if the ladder is too narrow. Each card shows its catalog number, its points
+    and the sheets its I/O is drawn on."""
+    from .plc_layout import RGEO
+    x0, x1 = GEO["left_rail_x"], GEO["right_rail_x"]
+    # Sized to the ladder: room for at least 6 slots a row, as tall as
+    # half the ladder; text grows with the boxes (k).
+    from .layout import last_rung_y
+    tall = GEO["rail_top_y"] - last_rung_y()
+    w = round(min(RGEO["slot_w_max"], max(RGEO["slot_w"], (x1 - x0) / max(len(sheet.rack), 6))), 2)
+    per_row = max(1, int((x1 - x0) // w))
+    rows = -(-len(sheet.rack) // per_row)
+    h = round(max(RGEO["slot_h"], min(w * 3.6, tall * 0.5,
+                                      (tall - RGEO["top_pad"]) / rows - RGEO["gap_y"])), 2)
+    k = min(w / RGEO["slot_w"], 1.6)
+    plc = project.plc or {}
+    top = GEO["rail_top_y"]
+    head = " ".join(x for x in (plc.get("tag") or "PLC1", plc.get("catalog", "")) if x)
+    if plc.get("ip"):
+        head += f"   IP {plc['ip']}"
+    _text(msp, "PLC RACK LAYOUT", x0, top, h=round(0.16 * k, 3), layer="PLC", align=TextEntityAlignment.TOP_LEFT)
+    _text(msp, head, x0, top - 0.28 * k, h=round(0.1 * k, 3), layer="PLC", align=TextEntityAlignment.TOP_LEFT)
+    _text(msp, f"PLATFORM: {'SIEMENS S7' if project.platform == 'siemens' else 'ROCKWELL LOGIX'}",
+          x0, top - 0.48 * k, h=round(0.08 * k, 3), layer="PLC", align=TextEntityAlignment.TOP_LEFT)
+    for i, r in enumerate(sheet.rack):
+        row, col = divmod(i, per_row)
+        cx = x0 + (col + 0.5) * w
+        by = top - RGEO["top_pad"] * k - h - row * (h + RGEO["gap_y"])
+        _text(msp, f"SLOT {r.slot}", cx, by + h + 0.08, h=round(0.1 * k, 3), layer="PLC",
+              align=TextEntityAlignment.BOTTOM_CENTER)
+        if r.kind == "CPU":
+            ref = msp.add_blockref(_cpu_block(msp.doc, w, h, k), (cx, by), dxfattribs={"layer": "PLC"})
+            ref.add_auto_attribs({"TAG1": r.tag, "CAT": r.catalog, "DESC1": r.description,
+                                  "DESC2": f"IP {r.ip}" if r.ip else "", "FAMILY": "PLC",
+                                  "MFG": "SIEMENS" if project.platform == "siemens" else "AB",
+                                  "INST": "", "LOC": ""})
+            _text(msp, "CONTROLLER", cx, by - 0.08, h=round(0.08 * k, 3), layer="PLC",
+                  align=TextEntityAlignment.TOP_CENTER)
+            continue
+        msp.add_lwpolyline([(cx - w / 2, by), (cx + w / 2, by), (cx + w / 2, by + h),
+                            (cx - w / 2, by + h)], close=True, dxfattribs={"layer": "PLC"})
+        what = {"DI": "INPUT", "DO": "OUTPUT"}.get(r.kind, "")
+        kind = " ".join(x for x in (f"{r.points} PT" if r.points else "", what) if x)
+        _vtext(msp, r.catalog or "(NO CATALOG NO.)", cx - 0.15 * w, by + h / 2, h=round(0.1 * k, 3))
+        if kind:
+            _vtext(msp, kind, cx + 0.15 * w, by + h / 2, h=round(0.08 * k, 3))
+        if r.sheets:
+            _text(msp, "SH " + ",".join(str(n) for n in r.sheets), cx, by - 0.08, h=round(0.08 * k, 3),
+                  layer="PLC", align=TextEntityAlignment.TOP_CENTER)
+
+
 def _draw_rungs(msp, project: Project, sheet: Sheet) -> None:
     for i, rung in enumerate(sheet.rungs):
         if i:   # the first line reference is the WD_MLRH block itself
@@ -626,6 +704,9 @@ def _draw_ladder(msp, project: Project, sheet: Sheet) -> None:
         blk = msp.doc.blocks.new(name)
         (cover.draw_title_page if sheet.kind == "title" else cover.draw_index)(blk, project, sheet)
         msp.add_blockref(name, (0, 0), dxfattribs={"layer": "TITLE"})
+        return
+    if sheet.kind == "rack":       # no rungs: no line references
+        _draw_rack(msp, project, sheet)
         return
     if sheet.kind in ("power", "dist") and vbus_transform(project):
         _draw_vertical_ladder_ref(msp, sheet, vbus_transform(project))

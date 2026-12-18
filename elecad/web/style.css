@@ -54,6 +54,7 @@ main { flex: 1; min-height: 0; }
 /* Project tab */
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; overflow: auto; }
 .card.wide { grid-column: 1 / -1; }
+.plcCols { flex: none; max-height: 46vh; }
 #mainDevicesTable { overflow-x: auto; display: block; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
 .card h2 { font-size: 14px; margin: 0 0 12px; }
@@ -66,6 +67,8 @@ input, select, textarea { background: var(--bg); color: var(--text); border: 1px
                 border-radius: 4px; padding: 5px 7px; font: inherit; width: 100%; }
 input:focus, select:focus { outline: none; border-color: var(--accent); }
 .form .bad { border-color: var(--error); }
+.form.compact { grid-template-columns: max-content 1fr max-content 1fr; }
+.form.compact .sub { display: contents; }
 
 /* Data tables */
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

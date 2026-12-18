@@ -84,6 +84,10 @@ def project_summary(project: Project) -> list[tuple[str, str]]:
         ("CONTROL VOLTAGE", _control_voltage(project)),
         ("PLC PLATFORM", PLATFORMS.get(project.platform, project.platform.upper())),
     ]
+    plc = project.plc or {}
+    if plc.get("catalog"):
+        rows.append(("PLC CONTROLLER", ", ".join(x for x in (
+            f"{plc.get('tag') or 'PLC1'} {plc['catalog']}", f"SLOT {plc.get('slot') or 0}", f"IP {plc['ip']}" if plc.get("ip") else "") if x)))
     xfmrs, supplies = _control_power(project)
     if xfmrs:
         rows.append(("CONTROL TRANSFORMERS", ", ".join(

@@ -169,7 +169,9 @@ function renderForm(container, fields, obj, section) {
     input.addEventListener("input", () => { obj[f.name] = input.value; changed(); });
     input.addEventListener("change", () => { obj[f.name] = input.value; changed(); });
     container.append(label, input);
-    if (f.hint) {
+    if (f.hint && container.closest(".compact")) {
+      input.title = f.hint;                 // tight forms: the hint is a tooltip
+    } else if (f.hint) {
       const h = document.createElement("div");
       h.className = "fieldhint";
       h.textContent = f.hint;
@@ -507,7 +509,11 @@ async function uploadTitleBlock(file) {
 }
 
 function renderProject() {
-  renderForm($("#projectForm"), S.schema.project, S.data.project, "project");
+  // PLC platform is kept with the project but set on the I/O tab, with the controller.
+  renderForm($("#projectForm"), S.schema.project.filter((f) => f.name !== "platform"), S.data.project, "project");
+  renderForm($("#plcPlatformForm"), S.schema.project.filter((f) => f.name === "platform"), S.data.project, "project");
+  S.data.plc = S.data.plc || {};
+  renderForm($("#plcForm"), S.schema.plc, S.data.plc, "plc");
   renderForm($("#terminalForm"), S.schema.terminals, S.data.terminals, "terminals");
   S.data.sections = S.data.sections || {};
   renderForm($("#sectionsForm"), S.schema.sections, S.data.sections, "sections");
@@ -1036,7 +1042,7 @@ async function importFile(file) {
   } catch (e) { return toast("Couldn't import " + file.name + ": " + e.message, true); }
 
   if (out.settings) {
-    for (const k of ["project", "terminals", "wires", "sections", "main_power", "dist_settings", "control_settings"]) {
+    for (const k of ["project", "terminals", "plc", "wires", "sections", "main_power", "dist_settings", "control_settings"]) {
       if (out.settings[k]) Object.assign(S.data[k] ||= {}, out.settings[k]);
     }
     if (out.settings.main_devices?.length) S.data.main_devices = out.settings.main_devices;

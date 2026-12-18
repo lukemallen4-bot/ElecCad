@@ -231,12 +231,26 @@ class Column:
 
 
 @dataclass
+class RackSlot:
+    """One slot on the PLC rack layout: the controller or an I/O card."""
+    slot: int
+    kind: str                       # "CPU", "DI", "DO" or "" (a card with no I/O listed)
+    catalog: str = ""               # e.g. 1769-L33ER, 1756-IB16
+    points: int = 0                 # cards: 8 or 16
+    tag: str = ""                   # controller: e.g. PLC1
+    description: str = ""           # controller: e.g. COMPACTLOGIX 5380
+    ip: str = ""                    # controller: IP address
+    sheets: list[int] = field(default_factory=list)   # cards: sheets its I/O is drawn on
+
+
+@dataclass
 class Sheet:
     number: int
     title: str
     kind: str = "io"                # "io" (PLC I/O ladder), "power" (motor branches),
                                     # "main" (main power), "dist" (distribution),
                                     # "ac" (transformer + 120VAC), "dc" (24VDC supply),
+                                    # "rack" (PLC rack layout),
                                     # "title" (title page) or
                                     # "index" (sheet index)
     io_type: str = ""               # I/O sheets: "DI" or "DO"
@@ -250,6 +264,7 @@ class Sheet:
     feeders: list[Feeder] = field(default_factory=list)   # distribution sheets
     rails: tuple = ()               # control sheets: rail labels, e.g. ("120VAC", "N")
     ladder: int = 0                 # which ladder on the sheet: 0 left, 1 right (pages.py)
+    rack: list[RackSlot] = field(default_factory=list)    # PLC rack layout: slots in order
 
 
 @dataclass
@@ -260,6 +275,7 @@ class Project:
     drawn_by: str
     date: str
     platform: str = "logix"         # "logix" or "siemens"; controls address format
+    plc: dict = field(default_factory=dict)   # the controller: tag, catalog, slot, ip ... (I/O tab)
     wire_format: str = "{line}"     # wire number format; {line} = line reference
     power_wire_format: str = "{line}{phase}"   # e.g. 102L1, 102T1
     supply: str = "480VAC 3PH 60HZ"

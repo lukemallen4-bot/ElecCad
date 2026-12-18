@@ -41,6 +41,14 @@
       "awg": "18"
     }
   ],
+  "plc": {
+    "tag": "PLC1",
+    "catalog": "1756-L83E",
+    "description": "CONTROLLOGIX 5580 CONTROLLER",
+    "slot": "0",
+    "ip": "192.168.1.10",
+    "rack_layout": "yes"
+  },
   "modules": [
     {
       "slot": "1",

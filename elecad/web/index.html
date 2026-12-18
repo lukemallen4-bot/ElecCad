@@ -52,14 +52,6 @@
         <p class="hint">Where each part of the drawing set starts. Title page and sheet index
           are sheets 1 and 2, built from the project data.</p>
         <div id="sectionsForm" class="form"></div>
-        <h2 class="mt">PLC modules</h2>
-        <p class="hint">Catalog number shown on each card, and its size: 8 or 16 points. One row per
-          slot; each card gets its own ladder.</p>
-        <table class="grid small" id="modulesTable">
-          <thead><tr><th>Slot</th><th>Catalog no.</th><th>Points</th><th></th></tr></thead>
-          <tbody></tbody>
-        </table>
-        <button id="addModule" class="small">+ Add module</button>
       </div>
       <div class="card">
         <h2>Title block</h2>
@@ -224,6 +216,28 @@
   </section>
 
   <section id="tab-io" class="tab">
+    <div class="cols plcCols">
+      <div class="card">
+        <h2>PLC controller</h2>
+        <p class="hint">The processor in the rack. With a catalog number, the PLC/IO sheets start with
+          a rack layout of the controller and every card, and the title page lists it.</p>
+        <div class="form compact plcForm">
+          <div id="plcPlatformForm" class="sub"></div>
+          <div id="plcForm" class="sub"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>I/O cards</h2>
+        <p class="hint">One row per slot: the catalog number shown on the card and its size, 8 or 16
+          points. Each card gets its own ladder. The I/O rows below say which slot and point each
+          device lands on.</p>
+        <table class="grid small" id="modulesTable">
+          <thead><tr><th>Slot</th><th>Catalog no.</th><th>Points</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <button id="addModule" class="small">+ Add card</button>
+      </div>
+    </div>
     <div class="toolbar">
       <button data-act="add" data-table="io">+ Add row</button>
       <button data-act="dup" data-table="io">Duplicate</button>

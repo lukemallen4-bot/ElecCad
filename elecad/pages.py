@@ -74,6 +74,9 @@ def sheet_title(titles: list[str]) -> str:
     titles = list(dict.fromkeys(titles))
     if len(titles) == 1:
         return titles[0]
+    if titles[0] == "PLC RACK LAYOUT":      # rack, then the first I/O card beside it
+        rest = sheet_title(titles[1:])
+        return "PLC RACK / " + (rest[4:] if rest.startswith("PLC ") else rest)
     heads = {t.split(" - ", 1)[0] for t in titles}
     if len(heads) == 1 and all(" - " in t for t in titles):
         tails = [t.split(" - ", 1)[1] for t in titles]
