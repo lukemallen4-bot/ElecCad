@@ -36,6 +36,7 @@ from . import dist_layout as DL
 from . import sizing as Z
 from . import control as C
 from . import pages as P
+from . import autogroup as A
 
 FILE_SUFFIX = ".eccad.json"
 
@@ -151,14 +152,23 @@ DIST_COLUMNS = [
     _col("feeds", "Feeds motors", width=150,
          hint="motor tags this branch feeds, e.g. M101 M102 M103; they get their own motor "
               "sheet(s), fed from this branch. Blank for a load that isn't a motor"),
+    _col("auto", "Auto group", "select", A.KINDS, "", width=95,
+         hint="MOTORS or XFMRS: this row splits its loads into as many branches as it takes, "
+              "each loaded to no more than the loading % (Distribution settings, 80%) of its "
+              "Rating. MOTORS takes the motors in Feeds, or with Feeds blank every motor not on "
+              "another branch; XFMRS takes every transformer with Fed from blank. "
+              "Blank = an ordinary branch"),
     _col("max_amps", "Max amps", width=60,
          hint="the load's maximum current. With motors listed it's added to them "
-              "(heaters, lights, control power on the same branch); blank = motors only"),
+              "(heaters, lights, control power on the same branch); blank = motors only. "
+              "On an Auto group row: the most load per branch (blank = loading % of the Rating)"),
     _col("continuous", "Continuous", "select", ["YES", "NO"], "YES", width=70,
          hint="the max amps run 3 hours or more (most panel loads): sized at 125%"),
     _col("protection", "Protection", "select", DL.PROTECTIONS, "CB", width=70,
          hint="CB = breaker, FU = fuses"),
-    _col("rating", "Rating", width=60, hint="blank = calculated (shown in Calculated)"),
+    _col("rating", "Rating", width=60,
+         hint="blank = calculated (shown in Calculated). On an Auto group row: the branch "
+              "maximum, e.g. 50A (motor branches use it or the 430.62 maximum, if lower)"),
     _col("wire_size", "Wire size", width=75, hint="blank = calculated, e.g. #8 AWG"),
     _col("to", "Goes to", width=110,
          hint="where it goes, e.g. XFMR T1 or MCC-2; blank = its motor sheet"),
@@ -175,6 +185,9 @@ DIST_FIELDS = [
               "60 C for equipment rated 60 C"),
     _col("fuse_type", "Fuse type", "select", Z.FUSE_TYPES, "TIME-DELAY",
          hint="sets the motor branch fuse maximum (430.52): time-delay 175%, non-time-delay 300%"),
+    _col("auto_loading", "Auto group loading (%)", default="80",
+         hint="Auto group rows fill each branch to no more than this % of its rating "
+              "(80% = 40A on a 50A breaker, 12A on a 15A)"),
 ]
 
 XFMR_COLUMNS = [
@@ -368,7 +381,7 @@ def normalize(data: dict) -> dict:
                 if k != "description":
                     r[k] = v.upper()
     for r in out["distribution"]:
-        for k in ("tag", "feeds", "continuous", "protection", "location", "rating", "wire_size"):
+        for k in ("tag", "feeds", "auto", "continuous", "protection", "location", "rating", "wire_size"):
             r[k] = r[k].upper()
         r["continuous"] = r["continuous"] or "YES"
         r["protection"] = r["protection"] or "CB"
@@ -487,8 +500,38 @@ def _is_number(v: str) -> bool:
     return bool(re.fullmatch(r"\d+(\.\d+)?|\d+/\d+", v.strip()))
 
 
+def expanded(data: dict) -> A.Expanded:
+    """Auto group rows on the Distribution tab replaced by the branches they make
+    (autogroup.py); data normalized."""
+    def xfmr_amps(d):
+        p = C.plan(d, dist_tags(d), None, ladder_count(d))
+        return [(x.tag, x.pri_amps) for x in p.xfmrs]
+    return A.expand(data, xfmr_amps)
+
+
 def validate(data: dict) -> list[Issue]:
-    data = normalize(data)
+    """Errors and warnings, against the rows as typed (an auto group row gets the
+    messages of the branches it makes)."""
+    ex = expanded(normalize(data))
+    out: list[Issue] = [Issue(*i) for i in ex.issues]
+    seen = set()
+    for i in _validate(ex.data):
+        if i.table == "distribution" and i.row >= 0:
+            row = ex.data["distribution"][i.row]
+            if "_group" in row:
+                i = Issue(i.table, ex.origin[i.row],
+                          "rating" if i.field == "description" else i.field, i.level,
+                          f"{row['description'].upper()}: {i.msg}")
+            else:
+                i = Issue(i.table, ex.origin[i.row], i.field, i.level, i.msg)
+        key = (i.table, i.row, i.field, i.msg)
+        if key not in seen:
+            seen.add(key)
+            out.append(i)
+    return out
+
+
+def _validate(data: dict) -> list[Issue]:
     issues: list[Issue] = []
     add = issues.append
 
@@ -740,6 +783,11 @@ def validate(data: dict) -> list[Issue]:
             add(Issue("distribution", i, "max_amps", "warning",
                       "no motors and no max amps: nothing to size it from"))
         s_ = _size_dist(r, motor_rows, ds, plan)
+        floor = plan.dist_floor.get(r["_tag"], 0)
+        if Z.number(r["rating"]) and floor and Z.number(r["rating"]) < floor - 1e-9:
+            add(Issue("distribution", i, "rating", "warning",
+                      f"under the {floor:g}A primary fuse of the transformer it feeds; "
+                      "the branch would open first"))
         for f, msg in Z.check(r, s_, ds["conductor_temp"]):
             add(Issue("distribution", i, f, "warning", msg))
         for note in s_.notes:
@@ -847,29 +895,47 @@ def _size_dist(row: dict, motors: dict, ds: dict, plan: C.Plan) -> Z.Sizing:
         s.rating = Z.standard_up(floor, row.get("protection") or "CB")
         s.wire = Z.conductor(s.design, ds["conductor_temp"], s.rating) or s.wire
         s.rule += ", >= XFMR PRIMARY"
+    cap = row.get("_cap")
+    if cap and s.rating and s.rating > cap + 1e-9:     # auto group: its rating is the most
+        s.rating = Z.standard_down(cap, row.get("protection") or "CB") or s.rating
+        s.rule += f", AUTO GROUP MAX {cap:g}A"
+    elif cap and s.rating and s.rating < cap - 1e-9:
+        s.rule += f", 430.62 MAX UNDER {cap:g}A"
     return s
 
 
 def control_sizing(data: dict) -> dict[str, list[dict]]:
     """Calculated values for the control power tables (app's Calculated column)."""
-    return C.sizing_rows(control_plan(normalize(data)))
+    return C.sizing_rows(control_plan(expanded(normalize(data)).data))
 
 
 def sizing_table(data: dict) -> list[dict]:
-    """Calculated values for each distribution row, for the app's Calculated column."""
-    data = normalize(data)
+    """Calculated values for each distribution row, for the app's Calculated column.
+    An auto group row gets "group": one entry per branch it makes."""
+    ex = expanded(normalize(data))
+    data = ex.data
     ds = data["dist_settings"]
     motors = {r["motor_tag"].upper(): r for r in data["motors"] if r["motor_tag"]}
-    out = []
+    rows = []
     plan = control_plan(data)
-    for r in _dist_rows(data, plan):
+    for (tag, _), r in zip(dist_tags(data), _dist_rows(data, plan)):
         s = _size_dist(r, motors, ds, plan)
-        out.append({"load": Z.amps_text(s.load) if s.load else "",
-                    "design": Z.amps_text(s.design) if s.design else "",
-                    "rating": f"{s.rating}A" if s.rating else "",
-                    "max_rating": Z.amps_text(s.max_rating) if s.max_rating else "",
-                    "wire": Z.wire_text(s.wire), "rule": s.rule, "motors": s.motors})
+        rows.append({"tag": tag, "description": r["description"].upper(),
+                     "load": Z.amps_text(s.load) if s.load else "",
+                     "design": Z.amps_text(s.design) if s.design else "",
+                     # a group's branches show what's drawn (its typed rating may win)
+                     "rating": (Z.used(r, s)[0] if "_group" in r else
+                                f"{s.rating}A" if s.rating else ""),
+                     "max_rating": Z.amps_text(s.max_rating) if s.max_rating else "",
+                     "wire": Z.wire_text(s.wire), "rule": s.rule, "motors": s.motors})
+    out: list[dict] = [{} for _ in range(ex.count)]
+    for pos, i in enumerate(ex.origin):
+        if i in ex.groups:
+            out[i].setdefault("group", []).append(rows[pos])
+        else:
+            out[i] = rows[pos]
     return out
+
 
 
 def has_errors(issues: list[Issue]) -> bool:
@@ -1001,9 +1067,11 @@ def _build(data: dict, out_dir: Path, dwg: bool, pdf: str | None) -> BuildResult
     issues = validate(data)
     if has_errors(issues):
         raise ValueError("\n".join(i.text() for i in issues if i.level == "error"))
+    ex = expanded(normalize(data))
+    data = ex.data
     project, modules, points, motors = to_models(data)
-    plan = control_plan(normalize(data))
-    dist = to_dist(normalize(data), plan)
+    plan = control_plan(data)
+    dist = to_dist(data, plan)
     if not points and not motors and not dist and not plan.sheets:
         raise ValueError("nothing to draw: add motors, distribution branches, transformers, "
                          "power supplies or I/O points")
@@ -1026,7 +1094,7 @@ def _build(data: dict, out_dir: Path, dwg: bool, pdf: str | None) -> BuildResult
     if stale_pdf.exists():            # an old PDF would no longer match the sheets
         stale_pdf.unlink()
     row_of = {id(m): i for i, m in enumerate(motors)} | {id(p): i for i, p in enumerate(points)} \
-        | {id(d): i for i, d in enumerate(dist)} \
+        | {id(d): ex.origin[i] for i, d in enumerate(dist)} \
         | {id(o): i for objs in (plan.xfmrs, plan.supplies, plan.circuits) for i, o in enumerate(objs)}
     from .pages import LADDER, physical
     for number, title, ladders in physical(project.sheets):

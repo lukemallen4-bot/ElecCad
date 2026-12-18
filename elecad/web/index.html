@@ -147,7 +147,10 @@
       <button data-act="del" data-table="distribution">Delete selected</button>
       <span class="hint">One breaker or set of fuses per branch off the main bus (sheet 6 on).
         Leave Rating and Wire size blank and they're sized from the max amps (NEC 2023);
-        a value you type wins, with a warning if it's outside the code.</span>
+        a value you type wins, with a warning if it's outside the code.
+        <b>Auto group</b> (MOTORS or XFMRS) splits the motors or transformers into as many branches as
+        it takes, each loaded to 80% of the Rating at most (50A &rarr; 40A). Drag a row by &#8942;&#8942; to
+        change the order the branches are drawn in.</span>
     </div>
     <div class="tablewrap"><table class="grid" id="distributionTable"></table></div>
     <div class="issues" id="distributionIssues"></div>

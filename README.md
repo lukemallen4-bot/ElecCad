@@ -1,4 +1,4 @@
-# ElecCAD v0.27
+# ElecCAD v0.28
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -562,7 +562,8 @@ power sheet's bus then goes TO SHEET 6.
 |---|---|---|
 | Tag | | blank = from the column reference (CB600, FU602 ...) |
 | Description | Conveyors 1-3 | under the branch |
-| Feeds motors | M101 M102 M103 | motors on this branch. They move to their own motor sheet(s), whose bus says FROM CB600, SHEET 6, and the branch says TO SHEET 11 |
+| Feeds motors | M101 M102 M103 | motors on this branch. They move to their own motor sheet(s), whose bus says FROM CB600, SHEET 6, and the branch says TO SHEET 11. Ranges work: M101-M110 |
+| Auto group | MOTORS / XFMRS | blank = an ordinary branch. See [Auto group rows](#auto-group-rows) |
 | Max amps | 16 | the load's maximum current. With motors listed it's added to them (heaters, lights on the same branch) |
 | Continuous | YES / NO | YES (3 hours or more, most panel loads) sizes at 125% |
 | Protection | CB / FU | |
@@ -585,6 +586,39 @@ result as you type, and hovering it shows the rule):
   next standard size up (215.2, 240.4(B)), #14 / #12 / #10 held to 15 / 20 / 30 A (240.4(D)).
 - **Wire:** Table 310.16, 75 C column (60 C is a setting on the Distribution tab, with the
   fuse type). Standard ratings from 240.6(A), including 10 A; fuses also 1, 3, 6 A.
+
+### Auto group rows
+
+![Auto group rows](docs/app_auto_group.png)
+
+One row can stand for as many branches as its loads need, so a 27-motor job doesn't
+need 27 motor tags typed into branches by hand. Set **Auto group** to:
+
+- **MOTORS:** the motors in Feeds motors (M101-M127 works), or with Feeds blank every
+  motor that isn't on another row.
+- **XFMRS:** every control transformer whose Fed from is blank (Control power tab).
+  Each transformer is then fed from the branch it lands on (FROM CB600, SHEET 6).
+
+Type the branch **Rating** (the most each branch gets, e.g. 50A). Each branch is filled
+to no more than the **Auto group loading** (Distribution settings, 80% by default) of it:
+50A branches carry up to 40A of motor full-load current, 15A branches up to 12A of
+transformer primary current. Loads keep their order on the Motors / Control power tab and
+fill one branch before the next starts, so neighbouring conveyors share a branch. Max amps
+on a group row overrides the 80% with a plain limit. A single load bigger than the limit
+gets a branch of its own, with a warning.
+
+Motor branches use the Rating you typed, or the 430.62 maximum if that's lower (a
+short branch of small motors). Transformer branches use the Rating you typed, with a
+warning if it's under a transformer's primary fuse. The Calculated column lists the
+branches a group makes (hover for the motors, rating and wire on each), and their tags
+and descriptions (CONVEYORS M101-M107) carry onto the sheets. The other columns
+(protection, continuous, load at, strip, wire type, wire size) are copied to each
+branch. Change the motors and the branches redo themselves on the next generate.
+
+**Order:** branches are drawn in the table's order. Drag a row by its handle (&#8942;&#8942;
+left of the row number) to move it, for example the transformer group above the motors.
+Ticked rows move together, and Alt+Up / Alt+Down moves the row you're typing in. This
+works on every table.
 
 Branch loads that aren't motors are added to the panel FLA at the main disconnect. Motors not on any branch stay on the main
 bus (the bus on the last distribution sheet goes TO SHEET 10). Single-phase supplies draw
@@ -760,6 +794,11 @@ preview; a drawing-area setting comes with the sheet sections in the plan.
 - [x] v0.27: One wire layer (WIRES, ByLayer) by default with wire color/gauge callouts
   (on/off and format on the Project tab); per-color wire-type layers kept as an option.
   The command line now also reads a saved project's transformers and power supplies
+- [x] v0.28: Auto group rows on the Distribution tab: one row splits the motors (or the
+  control transformers) into as many branches as it takes, each loaded to 80% of the
+  branch rating at most (setting); Feeds ranges (M101-M127); drag-and-drop row order
+  (and Alt+Up / Alt+Down) on every table
+- [ ] 480V power supplies fed from a distribution branch (and an auto group for them)
 - [ ] Auto-size the motor branches themselves (protection and wire on the motor sheets)
 - [ ] 120VAC control circuits (E-stop strings, contactor coils) and safety at sheet 50
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically

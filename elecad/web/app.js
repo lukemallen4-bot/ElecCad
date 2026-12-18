@@ -567,7 +567,7 @@ function cellEditor(table, col, row, r) {
   if (col.type === "select") {
     el = document.createElement("select");
     const opts = optionsFor(table, col, row);
-    for (const o of opts) el.add(new Option(o || "(auto)", o));
+    for (const o of opts) el.add(new Option(o || (col.name === "auto" ? "(no)" : "(auto)"), o));
     // keep a value that isn't in the list (e.g. imported), so it isn't lost
     if (row[col.name] && !opts.includes(row[col.name])) el.add(new Option(row[col.name], row[col.name]));
   } else {
@@ -602,8 +602,10 @@ function renderTable(table) {
     const tr = document.createElement("tr");
     const num = document.createElement("td");
     num.className = "rownum";
-    num.innerHTML = `<input type="checkbox" data-sel="${r}">${r + 1}`;
+    num.innerHTML = `<span class="drag" draggable="true" title="Drag to move this row (or the ticked rows). ` +
+      `Alt+Up / Alt+Down also moves the row you're in">⋮⋮</span><input type="checkbox" data-sel="${r}">${r + 1}`;
     tr.append(num);
+    if (table === "distribution" && row.auto) tr.classList.add("autoRow");
     for (const col of cols) {
       const td = document.createElement("td");
       td.dataset.r = r;
@@ -636,8 +638,16 @@ function showSizing() {
   }
   $$("#distributionTable td[data-calc]").forEach((td) => {
     const z = S.sizing[+td.dataset.calc];
-    if (!z || !z.load) { td.textContent = ""; td.title = ""; return; }
     const prot = (S.data.distribution[+td.dataset.calc]?.protection || "CB") === "FU" ? "FU" : "CB";
+    if (z && z.group) {     // an auto group row: the branches it makes
+      const n = z.group.length;
+      td.innerHTML = `<b>${n} branch${n === 1 ? "" : "es"}</b> · ` +
+        z.group.map((g) => `${g.tag} ${g.load || "-"}`).join(" · ");
+      td.title = z.group.map((g) => `${g.tag} ${g.description}: load ${g.load || "-"}, ` +
+        `${prot} ${g.rating || "?"}, ${g.wire || "?"}` + (g.rule ? ` (${g.rule})` : "")).join("\n");
+      return;
+    }
+    if (!z || !z.load) { td.textContent = ""; td.title = ""; return; }
     td.innerHTML = `load ${z.load} · <b>${prot} ${z.rating || "?"}</b> · <b>${z.wire || "?"}</b>`;
     td.title = `Sized for ${z.design} (${z.rule})` +
       (z.max_rating ? `\nLargest protection allowed: ${z.max_rating} (430.62)` : "") +
@@ -656,6 +666,7 @@ function bindTable(table) {
     if (t.dataset.c === undefined) return;
     const row = S.data[table][+t.dataset.r];
     row[t.dataset.c] = t.value;
+    if (table === "distribution" && t.dataset.c === "auto") t.closest("tr").classList.toggle("autoRow", !!t.value);
     if (table === "io" && t.dataset.c === "io_type") {
       // refresh the device list for the new type
       const td = el.querySelector(`td[data-r="${t.dataset.r}"][data-c="device"]`);
@@ -668,9 +679,57 @@ function bindTable(table) {
   el.addEventListener("input", onEdit);
   el.addEventListener("change", onEdit);
 
+  // Drag a row by its handle (⋮⋮) to move it; ticked rows move together.
+  let drag = null;
+  const clearMarks = () => $$("tr.dropAbove, tr.dropBelow, tr.dragging", el)
+    .forEach((x) => x.classList.remove("dropAbove", "dropBelow", "dragging"));
+  const rowOf = (tr) => +tr.querySelector("[data-sel]").dataset.sel;
+  el.addEventListener("dragstart", (e) => {
+    const h = e.target.closest && e.target.closest(".drag");
+    if (!h) return;
+    const r = rowOf(h.closest("tr"));
+    const sel = selectedRows(table);
+    drag = sel.includes(r) ? sel : [r];
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", String(r));
+    drag.forEach((i) => $(`tbody tr:nth-child(${i + 1})`, el)?.classList.add("dragging"));
+  });
+  el.addEventListener("dragover", (e) => {
+    if (!drag) return;
+    const tr = e.target.closest("tbody tr");
+    if (!tr || !tr.querySelector("[data-sel]")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const box = tr.getBoundingClientRect();
+    const below = e.clientY > box.top + box.height / 2;
+    $$("tr.dropAbove, tr.dropBelow", el).forEach((x) => x.classList.remove("dropAbove", "dropBelow"));
+    tr.classList.add(below ? "dropBelow" : "dropAbove");
+  });
+  el.addEventListener("drop", (e) => {
+    if (!drag) return;
+    const tr = e.target.closest("tbody tr");
+    e.preventDefault();
+    if (tr && tr.querySelector("[data-sel]")) {
+      const at = rowOf(tr) + (tr.classList.contains("dropBelow") ? 1 : 0);
+      moveRows(table, drag, at);
+    }
+    drag = null;
+    clearMarks();
+  });
+  el.addEventListener("dragend", () => { drag = null; clearMarks(); });
+
   el.addEventListener("keydown", (e) => {
     const t = e.target;
     if (t.dataset.c === undefined) return;
+    if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      e.preventDefault();
+      const r = +t.dataset.r;
+      const to = e.key === "ArrowUp" ? r - 1 : r + 2;
+      if (to < 0 || to > S.data[table].length) return;
+      moveRows(table, [r], to);
+      focusCell(table, e.key === "ArrowUp" ? r - 1 : r + 1, t.dataset.c);
+      return;
+    }
     let dr = 0;
     if (e.key === "Enter") dr = e.shiftKey ? -1 : 1;
     else if (t.tagName === "INPUT" && e.key === "ArrowDown") dr = 1;
@@ -688,6 +747,28 @@ function bindTable(table) {
     e.preventDefault();
     pasteGrid(table, +t.dataset.r, t.dataset.c, text);
   });
+}
+
+// Move rows (indexes) so they sit just before row "at" (an index in the table as it is now).
+function moveRows(table, rows, at) {
+  const list = S.data[table];
+  const pick = [...new Set(rows)].sort((a, b) => a - b);
+  const moving = pick.map((i) => list[i]);
+  const before = pick.filter((i) => i < at).length;
+  const rest = list.filter((_, i) => !pick.includes(i));
+  const pos = Math.max(0, Math.min(rest.length, at - before));
+  const next = [...rest.slice(0, pos), ...moving, ...rest.slice(pos)];
+  if (next.every((row, i) => row === list[i])) return;
+  S.data[table] = next;
+  renderTable(table);
+  pick.forEach((_, k) => {
+    const box = $(`${TABLE_EL[table]} input[data-sel="${pos + k}"]`);
+    if (!box) return;
+    const tr = box.closest("tr");
+    if (pick.length > 1) { box.checked = true; tr.classList.add("selected"); }
+    tr.classList.add("flash");
+  });
+  changed();
 }
 
 function focusCell(table, r, c) {
