@@ -100,7 +100,7 @@ def make_handler(state: State):
             if path == "/favicon.ico":
                 return self._send(b"", "image/x-icon", 204)
             if path == "/api/schema":
-                return self._json(D.SCHEMA)
+                return self._json(D.schema())
             if path == "/api/project":
                 with state.lock:
                     return self._json({"data": state.data,

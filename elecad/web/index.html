@@ -62,13 +62,14 @@
       </div>
       <div class="card">
         <h2>Title block</h2>
-        <p class="hint">Use your own border and title block: upload it as a DXF (in AutoCAD, SAVEAS or
-          WBLOCK to DXF). Its attributes become fields ElecCAD fills on every sheet. It's kept inside the
-          project file.</p>
+        <p class="hint">Sheets use the ElecCad ASG border and title block unless you pick another.
+          To use your own, upload it as a DXF (in AutoCAD, SAVEAS or WBLOCK to DXF): its attributes become
+          fields ElecCAD fills on every sheet, and it's kept inside the project file.</p>
         <div class="tbStatus" id="tbStatus"></div>
         <div class="toolbar tight">
           <button id="btnTitleUpload">Upload title block (DXF)…</button>
-          <button id="btnTitleBuiltin" hidden>Use the built-in title block</button>
+          <button id="btnTitleBuiltin" hidden>Use the ElecCad ASG title block</button>
+          <button id="btnTitleClassic">Use the plain 11x17 title block</button>
         </div>
         <div id="tbWarnings"></div>
         <table class="grid small" id="tbTable" hidden>

@@ -23,6 +23,7 @@ import hashlib
 import io
 import re
 import zlib
+from pathlib import Path
 
 PAPER = (17.0, 11.0)
 
@@ -37,9 +38,14 @@ SOURCES = {
     "sheet": "Sheet number",
     "total": "Total sheets",
     "sheet_of": "Sheet n OF m",
+    "last_sheet": "Last sheet number",
     "supply": "Power supply",
     "location": "Location (city, state)",
     "panel": "Panel",
+    "job_no": "Job number",
+    "engineer": "Engineer",
+    "checked_by": "Checked by",
+    "file": "Sheet file name (E-010.dxf)",
     "fixed": "Fixed text",
     "keep": "Leave as drawn",
 }
@@ -57,6 +63,10 @@ _SYNONYMS = {
     "location": ["LOCATION", "CUSTOMERLOC", "CUSTLOC", "CITY", "CITYST", "SITE", "PLANT"],
     "panel": ["PANEL", "PANELNO", "PANELNAME", "PANELID", "ENCLOSURE"],
     "total": ["SHEETS", "OF", "TOTAL", "TOTALSHEETS", "SHEETTOTAL", "SHTS"],
+    "job_no": ["JOBNO", "JOBNUM", "JOBNUMBER", "PROJECTNO", "PROJNO", "PROJECTNUMBER"],
+    "engineer": ["ENGINEER", "ENG", "ENGR", "DESIGNEDBY"],
+    "checked_by": ["CHECKEDBY", "CHKDBY", "CHKBY", "CHECKED", "CHK"],
+    "file": ["CAD", "CADNO", "CADFILE", "FILENAME", "FILE", "DWGFILE"],
 }
 
 
@@ -78,6 +88,65 @@ def pack(blob: bytes) -> str:
 
 def unpack(text: str) -> bytes:
     return zlib.decompress(base64.b64decode(text))
+
+
+# ---- the built-in title block -----------------------------------------------
+#
+# A project with no title block of its own uses ElecCad ASG's: a 29.1 x 20 in
+# border with zones 0-9 / A-F, the ElecCad ASG logo and an AutoCAD Electrical
+# title block (WD_TB attributes). Its fields follow ACE's WD_TB mapping:
+# TITLE#1-3 = project description lines 1-3, TITLE#4 = sheet description,
+# JOB# = line 4, DATE = 5, ENGINEER = 6, DRAWNBY = 7, CHKDBY = 8, SCALE = 9.
+# The project can remap them like an uploaded one's. "Plain 11x17" picks
+# ElecCAD's original small title block instead.
+
+DEFAULT_FILE = Path(__file__).with_name("templates") / "eleccad_asg_title_block.dxf"
+DEFAULT_NAME = "ElecCad ASG title block (built-in)"
+DEFAULT_MAP = {
+    "TITLE#1": "project", "TITLE#2": "customer", "TITLE#3": "location",
+    "TITLE#4": "sheet_title", "DWG#": "dwgno", "CAD#": "file", "SH#": "sheet",
+    "SHTS": "last_sheet", "DATE": "date", "DRAWNBY": "drawn_by", "CHKDBY": "checked_by",
+    "ENGINEER": "engineer", "JOB#": "job_no", "SCALE": "keep",
+}
+CLASSIC = "classic"     # title_block {"style": "classic"}: the plain 11x17 one
+_default: dict = {}
+
+
+def default() -> dict:
+    """The built-in title block, as an uploaded one would be stored."""
+    if not _default:
+        z = pack(DEFAULT_FILE.read_bytes())
+        doc = _load(z)[0]
+        fields = _fields(doc)
+        _default.update({
+            "file": DEFAULT_NAME, "dxf": z, "builtin": True,
+            "map": {**{t: v for t, v in DEFAULT_MAP.items() if any(f["tag"] == t for f in fields)},
+                    **{f["tag"]: f["suggested"] for f in fields if f["tag"] not in DEFAULT_MAP}},
+            "fixed": {}, "fields": fields,
+        })
+    return _default
+
+
+def resolve(tb: dict | None) -> dict:
+    """The title block a project really uses: its own upload, the plain 11x17
+    one ({} back, as before v0.23), or the built-in one with any remapping
+    the project saved ({"map": ..., "fixed": ...} with no dxf)."""
+    tb = tb or {}
+    if tb.get("dxf"):
+        return tb
+    if tb.get("style") == CLASSIC:
+        return {}
+    d = default()
+    return {"file": d["file"], "dxf": d["dxf"], "builtin": True,
+            "map": {**d["map"], **{k: v for k, v in (tb.get("map") or {}).items() if k in d["map"]}},
+            "fixed": dict(tb.get("fixed") or {})}
+
+
+def describe_default() -> dict:
+    """What the app needs to show the built-in title block's fields."""
+    d = default()
+    return {"file": d["file"], "map": d["map"],
+            "defaults": {f["tag"]: f["default"] for f in d["fields"]}}
 
 
 # ---- reading the template ----------------------------------------------------
@@ -140,24 +209,34 @@ MARGIN = 0.25
 
 def _free_area(msp, s, offset, paper):
     """Where schematics can go on a big title block (inches, sheet coordinates):
-    inside its border, above the title strip and below anything along the top."""
+    inside its border, above the title strip and below anything along the top.
+    A title block down the right side (outside the border) is left out by the
+    border; only things inside the border's width can push the area in."""
     from ezdxf import bbox
 
     W, H = paper
     ox, oy = offset
-    left, right, bottom, top = 0.0, W, 0.0, H
+    boxes = []
     for e in msp:
         b = bbox.extents([e])
-        if not b.has_data:
-            continue
-        x0, y0 = b.extmin.x * s + ox, b.extmin.y * s + oy
-        x1, y1 = b.extmax.x * s + ox, b.extmax.y * s + oy
+        if b.has_data:
+            boxes.append((b.extmin.x * s + ox, b.extmin.y * s + oy,
+                          b.extmax.x * s + ox, b.extmax.y * s + oy))
+    left, right, bottom, top = 0.0, W, 0.0, H
+    for x0, y0, x1, y1 in boxes:
         if y1 - y0 > 0.6 * H:                  # border: a frame or its side lines
             if x0 < 0.2 * W:
                 left = max(left, x1 if x1 < 0.2 * W else x0)
             if x1 > 0.8 * W:
                 right = min(right, x0 if x0 > 0.8 * W else x1)
-        elif y1 < 0.4 * H:                     # title strip, revisions, ...
+            if x1 - x0 > 0.6 * W:              # a whole frame: its top and bottom too
+                bottom, top = max(bottom, y0), min(top, y1)
+    for x0, y0, x1, y1 in boxes:
+        if (y1 - y0 > 0.6 * H or x0 < left - 0.01 or x1 > right + 0.01
+                or y0 < bottom - 0.01 or y1 > top + 0.01
+                or x0 > right - 0.05 or x1 < left + 0.05):
+            continue    # the border or a piece of it, or not inside it (zone marks, side title block)
+        if y1 < 0.4 * H:                       # title strip, revisions, ...
             bottom = max(bottom, y1)
         elif y0 > 0.6 * H:                     # notes along the top
             top = min(top, y0)
@@ -267,7 +346,12 @@ def values_for(project, sheet, total: int) -> dict[str, str]:
         "sheet": str(sheet.number),
         "total": str(total),
         "sheet_of": f"{sheet.number} OF {total}",
+        "last_sheet": str(max((s.number for s in project.sheets), default=sheet.number)),
         "supply": project.supply,
         "location": project.location,
         "panel": project.panel,
+        "job_no": project.job_no,
+        "engineer": project.engineer,
+        "checked_by": project.checked_by,
+        "file": f"{project.drawing_prefix}-{sheet.number:03d}.dxf",
     }

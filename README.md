@@ -1,4 +1,4 @@
-# ElecCAD v0.22
+# ElecCAD v0.23
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -54,7 +54,8 @@ else still works, and the app tells you what to install.
 ![Generated sheets](docs/app_sheets.png)
 
 - **Tabs:** Project, Main power, Distribution, Motors, I/O, Terminals, Sheets.
-- **Project tab:** title block, PLC platform, wire number formats, terminal
+- **Project tab:** title block (ElecCad ASG by default, the plain 11x17 one, or
+  your own), job number / engineer / checked by, PLC platform, wire number formats, terminal
   strips, PLC modules (slot and catalog number).
 - **Motors and I/O tabs:**
   - editable tables, with dropdowns for starter, protection, mounting,
@@ -582,7 +583,34 @@ every transformer, supply and circuit with the calculated sizes beside the ones 
 
 ![24VDC power sheet](docs/sheet_24vdc.png)
 
-## Your own title block
+## Title block
+
+### The built-in ElecCad ASG title block
+
+![Title page in the ElecCad ASG border](docs/sheet_title_asg.png)
+![Motor sheet in the ElecCad ASG border](docs/sheet_power_asg.png)
+
+Every sheet uses the ElecCad ASG border and title block unless you pick another:
+29.1 x 20 in at full size, zones 0-9 / A-F, the ElecCad ASG logo, and an AutoCAD
+Electrical title block (its WD_TB attributes). The DXF is
+`elecad/templates/eleccad_asg_title_block.dxf`. Its fields are filled like this,
+following ACE's WD_TB mapping, and can be changed on the Project tab:
+
+| Field | Filled with |
+|---|---|
+| TITLE#1 / #2 / #3 | project name / customer / location |
+| TITLE#4 | sheet title |
+| DWG# / CAD# | drawing number (E-011) / sheet file name (E-011.dxf) |
+| SH# OF SHTS | sheet number OF last sheet number (11 OF 71) |
+| DATE, DRAWNBY | date, drawn by |
+| JOB#, ENGINEER, CHKDBY | Job number, Engineer, Checked by (new, optional Project fields) |
+| SCALE | left as drawn (No Scale) |
+
+**Use the plain 11x17 title block** (Project tab > Title block) switches to
+ElecCAD's original small one. Projects saved before v0.23 with no title block of
+their own get the ElecCad ASG one; pick the plain one to keep the old look.
+
+### Your own title block
 
 ![Title block upload and field matching](docs/app_title_block.png)
 
@@ -610,7 +638,10 @@ WBLOCK the title block block to a DXF. DWG files can't be read; the app says so.
   WD_M) and doesn't list its settings as fields.
 - **Storage:** the DXF goes inside the project file, compressed, so the project
   is still one file. `project.json` lists the field mapping but not the DXF.
-- **Use the built-in title block** switches back.
+- **Use the ElecCad ASG title block** switches back to the built-in one.
+- **Drawing area:** on a big title block, the area is inside the border and
+  above any title strip in it. A title block down the right side, outside the
+  border (like the ElecCad ASG one), is left out automatically.
 
 On a 17 x 11 title block the drawing area doesn't move yet, so a tall title
 strip or a strip down the right side can overlap the rails or bus. Check the
@@ -655,6 +686,9 @@ preview; a drawing-area setting comes with the sheet sections in the plan.
 - [x] v0.22: Control power: control transformers (120VAC sheets from sheet 30) and 24VDC
   power supplies (a 24VDC sheet each) with their circuits, sized from the loads
   (NEC 450.3(B)), linked to the distribution branch that feeds them
+- [x] v0.23: ElecCad ASG border and title block (with logo) is the default on every
+  sheet, filled from project data (ACE WD_TB fields); plain 11x17 still selectable;
+  new optional Job number / Engineer / Checked by fields
 - [ ] Auto-size the motor branches themselves (protection and wire on the motor sheets)
 - [ ] 120VAC control circuits (E-stop strings, contactor coils) and safety at sheet 50
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically

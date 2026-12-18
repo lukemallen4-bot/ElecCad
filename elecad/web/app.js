@@ -396,48 +396,60 @@ function addWireType() {
 // ---------- your own title block ----------------------------------------------
 function renderTitleBlock() {
   const tb = S.data.title_block || {};
-  const has = !!tb.dxf;
-  $("#tbStatus").innerHTML = has
+  const own = !!tb.dxf, classic = tb.style === "classic", builtin = !own && !classic;
+  const def = S.schema.title_block_default || { file: "the built-in title block", map: {}, defaults: {} };
+  $("#tbStatus").innerHTML = own
     ? `Using <b></b> on every sheet.`
-    : "Using the built-in title block.";
-  if (has) $("#tbStatus b").textContent = tb.file || "your title block";
-  $("#btnTitleBuiltin").hidden = !has;
-  $("#btnTitleUpload").textContent = has ? "Replace title block (DXF)…" : "Upload title block (DXF)…";
+    : classic ? "Using the plain 11x17 title block." : "Using <b></b> on every sheet.";
+  if (!classic) $("#tbStatus b").textContent = own ? (tb.file || "your title block") : def.file;
+  $("#btnTitleBuiltin").hidden = builtin;
+  $("#btnTitleClassic").hidden = classic;
+  $("#btnTitleUpload").textContent = own ? "Replace title block (DXF)…" : "Upload title block (DXF)…";
   const warn = $("#tbWarnings");
   warn.innerHTML = "";
-  for (const w of S.tbWarnings || []) {
+  for (const w of own ? S.tbWarnings || [] : []) {
     const d = document.createElement("div");
     d.className = "warning";
     d.textContent = w;
     warn.append(d);
   }
+  // the built-in one's fields can be remapped too; only changes are saved
+  const map = own ? tb.map || {} : builtin ? { ...def.map, ...(tb.map || {}) } : {};
+  const drawn = own ? S.tbDefaults : def.defaults;
   const table = $("#tbTable"), body = $("tbody", table);
-  table.hidden = !has || !Object.keys(tb.map || {}).length;
+  table.hidden = classic || !Object.keys(map).length;
   body.innerHTML = "";
-  if (!has) return;
-  tb.fixed = tb.fixed || {};
-  for (const tag of Object.keys(tb.map)) {
+  if (classic) return;
+  const fixedText = tb.fixed || {};
+  const save = (tag, key, value) => {
+    if (!S.data.title_block || S.data.title_block.style) S.data.title_block = {};
+    const t = S.data.title_block;
+    t[key] = t[key] || {};
+    t[key][tag] = value;
+  };
+  for (const tag of Object.keys(map)) {
+    if (tag === "WD_TB") continue;          // ACE's field list, not a field
     const tr = document.createElement("tr");
     const name = document.createElement("td");
     name.textContent = tag;
     const pick = document.createElement("td");
     const sel = document.createElement("select");
     for (const [k, label] of Object.entries(S.schema.title_block_sources)) sel.add(new Option(label, k));
-    sel.value = tb.map[tag];
+    sel.value = map[tag];
     sel.dataset.section = "title_block";
     sel.dataset.name = tag;
-    sel.onchange = () => { tb.map[tag] = sel.value; renderTitleBlock(); changed(); };
+    sel.onchange = () => { save(tag, "map", sel.value); renderTitleBlock(); changed(); };
     pick.append(sel);
     const fixed = document.createElement("td");
-    if (tb.map[tag] === "fixed") {
+    if (map[tag] === "fixed") {
       const inp = document.createElement("input");
-      inp.value = tb.fixed[tag] || "";
+      inp.value = fixedText[tag] || "";
       inp.placeholder = "text for every sheet";
-      inp.oninput = () => { tb.fixed[tag] = inp.value; changed(); };
+      inp.oninput = () => { save(tag, "fixed", inp.value); changed(); };
       fixed.append(inp);
     } else {
       fixed.className = "muted";
-      fixed.textContent = tb.map[tag] === "keep" ? (S.tbDefaults?.[tag] ?? "as drawn") : "";
+      fixed.textContent = map[tag] === "keep" ? (drawn?.[tag] || "as drawn") : "";
     }
     tr.append(name, pick, fixed);
     body.append(tr);
@@ -1265,6 +1277,12 @@ async function init() {
   $("#addMainDevice").onclick = addMainDevice;
   $("#btnTitleUpload").onclick = () => $("#fileTitle").click();
   $("#fileTitle").onchange = (e) => { if (e.target.files[0]) uploadTitleBlock(e.target.files[0]); e.target.value = ""; };
+  $("#btnTitleClassic").onclick = () => {
+    S.data.title_block = { style: "classic" };
+    S.tbWarnings = [];
+    renderTitleBlock();
+    changed();
+  };
   $("#btnTitleBuiltin").onclick = () => {
     S.data.title_block = {};
     S.tbWarnings = [];

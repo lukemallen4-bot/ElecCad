@@ -100,6 +100,9 @@ PROJECT_FIELDS = [
               "vertical = L1-L3 down the left, branches across"),
     _col("location", "Location", hint="city, state; on the title page"),
     _col("panel", "Panel", hint="e.g. CP-01"),
+    _col("job_no", "Job number", hint="title block JOB#"),
+    _col("engineer", "Engineer"),
+    _col("checked_by", "Checked by"),
     _col("wire_format", "I/O wire number format", default="{line}", hint="{line} = line reference"),
     _col("power_wire_format", "Power wire number format", default="{line}{phase}"),
     _col("notes", "General notes", "textarea", hint="one note per line; listed on the title page"),
@@ -274,6 +277,11 @@ SCHEMA = {
 }
 
 
+def schema() -> dict:
+    """SCHEMA plus the built-in title block's fields (read from its DXF)."""
+    return {**SCHEMA, "title_block_default": TB.describe_default()}
+
+
 def empty_project() -> dict:
     return {
         "project": {f["name"]: f["default"] for f in PROJECT_FIELDS},
@@ -326,6 +334,13 @@ def normalize(data: dict) -> dict:
     if tb.get("dxf"):
         out["title_block"] = {
             "file": str(tb.get("file", "")), "dxf": str(tb["dxf"]),
+            "map": {str(k): str(v) for k, v in (tb.get("map") or {}).items()},
+            "fixed": {str(k): str(v) for k, v in (tb.get("fixed") or {}).items()},
+        }
+    elif tb.get("style") == TB.CLASSIC:
+        out["title_block"] = {"style": TB.CLASSIC}
+    elif tb.get("map") or tb.get("fixed"):     # built-in title block, remapped
+        out["title_block"] = {
             "map": {str(k): str(v) for k, v in (tb.get("map") or {}).items()},
             "fixed": {str(k): str(v) for k, v in (tb.get("fixed") or {}).items()},
         }
@@ -555,11 +570,12 @@ def validate(data: dict) -> list[Issue]:
         if w[f"{key}_awg"] not in WT.GAUGES:
             add(Issue("wires", -1, f"{key}_awg", "error",
                       f"{label}: unknown gauge; use one of " + ", ".join(WT.GAUGES)))
-    if data["title_block"]:
+    if data["title_block"].get("dxf"):
         try:
             TB._load(data["title_block"]["dxf"])
         except Exception as exc:
             add(Issue("title_block", -1, "file", "error", f"title block: {exc}"))
+    if data["title_block"].get("map"):
         for tag, source in data["title_block"]["map"].items():
             if source not in TB.SOURCES:
                 add(Issue("title_block", -1, tag, "error", f"field {tag}: unknown fill '{source}'"))
@@ -861,6 +877,7 @@ def to_models(data: dict) -> tuple[Project, dict[int, str], list[IOPoint], list[
         power_wire_format=p["power_wire_format"] or "{line}{phase}",
         supply=ML.supply_text({**ML.DEFAULTS, **{k: v for k, v in data["main_power"].items() if v}}),
         location=p["location"], power_bus=p["power_bus"] or "horizontal", panel=p["panel"], notes=p["notes"],
+        job_no=p["job_no"], engineer=p["engineer"], checked_by=p["checked_by"],
         sections=dict(data["sections"]),
         main_power=dict(data["main_power"]),
         main_devices=[dict(d) for d in data["main_devices"]],
@@ -870,7 +887,7 @@ def to_models(data: dict) -> tuple[Project, dict[int, str], list[IOPoint], list[
         terminal_numbering=t["numbering"] or "sequential",
         wires=dict(data["wires"]),
         wire_types=[dict(t) for t in data["wire_types"]],
-        title_block=dict(data["title_block"]),
+        title_block=TB.resolve(data["title_block"]),
     )
     modules = {int(m["slot"]): m["catalog"] for m in data["modules"] if _is_int(m["slot"])}
     points = [IOPoint(
@@ -914,9 +931,8 @@ def build(data: dict, out_dir: Path, dwg: bool = False, pdf: str | None = None) 
     """
     from .geometry import fitted
 
-    tb = data.get("title_block") or {}
     try:
-        area = TB.area(tb)
+        area = TB.area(TB.resolve(data.get("title_block")))
     except Exception:          # a bad template is reported by validate()
         area = None
     vertical = (data.get("project") or {}).get("power_bus") == "vertical"

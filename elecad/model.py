@@ -265,6 +265,9 @@ class Project:
     location: str = ""              # e.g. CITY, ST
     panel: str = ""                 # e.g. CP-01
     notes: str = ""                 # general notes for the title page, one per line
+    job_no: str = ""                # title block fields (optional)
+    engineer: str = ""
+    checked_by: str = ""
     sections: dict = field(default_factory=dict)   # sheet sections (layout.SECTIONS)
     main_power: dict = field(default_factory=dict)  # source and main disconnect (main_layout.py)
     main_devices: list[dict] = field(default_factory=list)  # unbranched devices on the main sheet

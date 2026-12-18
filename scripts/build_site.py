@@ -47,6 +47,10 @@ def code_zip() -> bytes:
         for f in sorted((ROOT / "elecad").glob("*.py")):
             # fixed timestamp, so the zip (and its hash) only changes with the code
             z.writestr(zipfile.ZipInfo(f"elecad/{f.name}", (2020, 1, 1, 0, 0, 0)), f.read_bytes())
+        for f in sorted((ROOT / "elecad" / "templates").glob("*.dxf")):
+            # the built-in title block (titleblock.DEFAULT_FILE)
+            z.writestr(zipfile.ZipInfo(f"elecad/templates/{f.name}", (2020, 1, 1, 0, 0, 0)),
+                       f.read_bytes())
     return buf.getvalue()
 
 

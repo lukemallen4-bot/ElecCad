@@ -31,7 +31,7 @@ def setup(font_dir: str) -> str:
 
 
 def schema() -> str:
-    return json.dumps(D.SCHEMA)
+    return json.dumps(D.schema())
 
 
 def empty() -> str:
