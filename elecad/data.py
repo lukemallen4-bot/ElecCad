@@ -107,6 +107,9 @@ PROJECT_FIELDS = [
     _col("job_no", "Job number", hint="title block JOB#"),
     _col("engineer", "Engineer"),
     _col("checked_by", "Checked by"),
+    _col("text_add", "Text size increase", default="0.03",
+         hint="inches added to schematic text: tags, descriptions, wire and line numbers, "
+              "labels (0 = the original 0.05-0.09 in)"),
     _col("wire_format", "I/O wire number format", default="{line}", hint="{line} = line reference"),
     _col("power_wire_format", "Power wire number format", default="{line}{phase}"),
     _col("notes", "General notes", "textarea", hint="one note per line; listed on the title page"),
@@ -657,6 +660,9 @@ def validate(data: dict) -> list[Issue]:
     for table, row, f, level, msg in plan.issues:
         add(Issue(table, row, f, level, msg))
     cset = data["control_settings"]
+    ta = data["project"]["text_add"]
+    if ta and not (_is_number(ta) and 0 <= float(ta) <= 0.25):
+        add(Issue("project", -1, "text_add", "error", "must be a number of inches, 0 to 0.25"))
     for key in ("xfmr_spare", "ps_spare", "ps_efficiency"):
         if cset[key] and not _is_number(cset[key]):
             add(Issue("control_settings", -1, key, "error", "must be a number (percent)"))
@@ -906,7 +912,8 @@ def to_models(data: dict) -> tuple[Project, dict[int, str], list[IOPoint], list[
         power_wire_format=p["power_wire_format"] or "{line}{phase}",
         supply=ML.supply_text({**ML.DEFAULTS, **{k: v for k, v in data["main_power"].items() if v}}),
         location=p["location"], power_bus=p["power_bus"] or "vertical",
-        ladders=ladder_count(data), panel=p["panel"], notes=p["notes"],
+        ladders=ladder_count(data),
+        text_add=float(p["text_add"]) if _is_number(p["text_add"]) else 0.03, panel=p["panel"], notes=p["notes"],
         job_no=p["job_no"], engineer=p["engineer"], checked_by=p["checked_by"],
         sections=dict(data["sections"]),
         main_power=dict(data["main_power"]),

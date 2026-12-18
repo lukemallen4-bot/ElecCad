@@ -283,7 +283,8 @@ def _draw_rungs(msp, project: Project, sheet: Sheet) -> None:
                 _wire_number(msp, w.number, x, w.start[1], vertical=False)
         _draw_terminals(msp, rung.terminals)
         for s in rung.symbols:
-            lines = textwrap.wrap(s.description, DESC_WRAP[sheet.io_type])[:2]
+            wrap = int(DESC_WRAP[sheet.io_type] * TXT_H / (TXT_H + project.text_add))
+            lines = textwrap.wrap(s.description, wrap)[:2]
             lines += [""] * (2 - len(lines))
             _insert_symbol(msp, s, {"DESC1": lines[0], "DESC2": lines[1]})
 
@@ -622,6 +623,39 @@ def _draw_ladder(msp, project: Project, sheet: Sheet) -> None:
         _draw_rungs(msp, project, sheet)
 
 
+SMALL_TEXT = (0.045, 0.095)     # the schematic text sizes the setting grows (0.05-0.09 in)
+NARROW = {"MODEL", "CAT"}       # catalog numbers written inside a device box (VFD, starter)
+
+
+def _grow_text(msp, add: float) -> None:
+    """Project text_add: every schematic text, attribute and wire / line number
+    of 0.05-0.09 in gets `add` inches taller, in model space and in the symbol
+    blocks it uses. The title block, title page and index keep their sizes."""
+    lo, hi = SMALL_TEXT
+
+    def grow(e):
+        if e.dxftype() in ("TEXT", "ATTRIB", "ATTDEF") and lo <= e.dxf.height <= hi:
+            h = e.dxf.height
+            e.dxf.height = round(h + add, 4)
+            if e.dxftype() != "TEXT" and e.dxf.tag in NARROW:
+                # inside a device box: taller, but no longer, so it still fits
+                e.dxf.width = round(e.dxf.get("width", 1.0) * h / (h + add), 3)
+
+    done = set()
+    for e in msp:
+        if e.dxf.layer == "TITLE":
+            continue
+        grow(e)
+        if e.dxftype() == "INSERT":
+            for a in e.attribs:
+                grow(a)
+            name = e.dxf.name
+            if name not in done and not name.startswith("EC_"):
+                done.add(name)
+                for b in msp.doc.blocks.get(name):
+                    grow(b)
+
+
 def write_sheet(project: Project, sheet, out_dir: Path) -> Path:
     """One sheet: a Sheet, or (number, title, ladders) from pages.physical for a
     sheet with two ladders side by side."""
@@ -646,6 +680,8 @@ def write_sheet(project: Project, sheet, out_dir: Path) -> Path:
         if dx:          # the second ladder: drawn like the first, then moved over
             for e in [e for e in msp if e.dxf.handle not in before]:
                 e.translate(dx, 0, 0)
+    if project.text_add:
+        _grow_text(msp, project.text_add)
     for name in WT.custom_layers(project):      # ready to draw on in ACE
         WT.ensure_layer(doc, name)
     _set_wire_layers(msp, WT.custom_layers(project))

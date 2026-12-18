@@ -1,4 +1,4 @@
-# ElecCAD v0.24
+# ElecCAD v0.25
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -461,6 +461,17 @@ turned to the left/right, WD_MLRH as the ladder reference and WD_M's
 RUNGHORV set to H. Line numbers sit left of the bus, wire numbers above
 each wire. The main power sheet keeps its own layout for now.
 
+## Text size
+
+Project tab, **Text size increase** (0.03 in by default). Schematic text is
+drawn at true size: tags, descriptions, ratings, wire and line numbers
+0.07 in, rail and card labels 0.09 in, bus notes 0.08 in, wire sizes and PLC
+addresses 0.06 in, labels inside symbols 0.05 in. The setting adds to all of
+them (0.07 becomes 0.10). I/O descriptions wrap sooner to make room, and a
+catalog number inside a VFD or starter box gets taller but no longer. The
+title block, title page and sheet index keep their own sizes. 0 gives the
+original sizes.
+
 ## Two ladders per sheet
 
 ![Motor sheet with two ladders](docs/sheet_two_ladders.png)
@@ -723,6 +734,8 @@ preview; a drawing-area setting comes with the sheet sections in the plan.
 - [x] v0.24: Two ladders per sheet after the main power sheet (setting), vertical bus by
   default for motor and distribution sheets, PLC cards 2 in wide with 8 or 16 points
   (one card a ladder)
+- [x] v0.25: Text size increase setting (Project tab, +0.03 in by default): schematic text
+  0.05-0.09 in becomes 0.08-0.12 in; catalog numbers inside device boxes keep their length
 - [ ] Auto-size the motor branches themselves (protection and wire on the motor sheets)
 - [ ] 120VAC control circuits (E-stop strings, contactor coils) and safety at sheet 50
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically

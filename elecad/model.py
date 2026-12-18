@@ -265,6 +265,7 @@ class Project:
     power_bus: str = "vertical"     # motor / distribution sheets: "vertical" bus (branches across)
                                     # or "horizontal" (bus across the top, branches down)
     ladders: int = 2                # ladders per sheet after the main power sheet (pages.py)
+    text_add: float = 0.0           # inches added to every schematic text height (dxf_out.py)
     location: str = ""              # e.g. CITY, ST
     panel: str = ""                 # e.g. CP-01
     notes: str = ""                 # general notes for the title page, one per line
