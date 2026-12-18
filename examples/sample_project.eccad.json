@@ -19,7 +19,10 @@
     "numbering": "sequential"
   },
   "wires": {
-    "mode": "by wire type",
+    "mode": "one wire layer",
+    "layer": "WIRES",
+    "callouts": "on",
+    "callout_format": "#{awg} AWG {color}",
     "dc_pos_color": "BLU",
     "dc_pos_awg": "16",
     "dc_com_color": "WHT-BLU",

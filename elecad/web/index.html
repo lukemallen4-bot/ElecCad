@@ -80,12 +80,22 @@
       </div>
       <div class="card">
         <h2>Wire colors &amp; sizes</h2>
-        <p class="hint">Each wire is drawn on an AutoCAD Electrical wire-type layer (e.g. BLU_18AWG)
-          in its color, and the wire list shows color and AWG. A motor's Wire size column
-          overrides the 3-phase power AWG for that branch.</p>
+        <p class="hint"><b>One wire layer</b> (default) draws every wire on one layer, like ACE's
+          WIRES layer, and writes each wire's color and gauge beside it as a callout (once per
+          ladder for each kind of wire, and on every motor or distribution branch).
+          <b>By wire type</b> puts each wire on an AutoCAD Electrical wire-type layer
+          (e.g. BLU_18AWG) in its color. Either way the wire list shows color and AWG, and a
+          motor's Wire size column overrides the 3-phase power AWG for that branch.</p>
         <div class="form">
-          <label for="wireMode">Wire colors</label>
+          <label for="wireMode">Wire layers</label>
           <select id="wireMode" data-section="wires" data-name="mode"></select>
+          <label for="wireLayer">Wire layer name</label>
+          <input id="wireLayer" data-section="wires" data-name="layer" placeholder="WIRES">
+          <label for="wireCallouts">Color / gauge callouts</label>
+          <select id="wireCallouts" data-section="wires" data-name="callouts"></select>
+          <label for="wireCalloutFormat">Callout format</label>
+          <input id="wireCalloutFormat" data-section="wires" data-name="callout_format"
+                 title="{awg} = gauge, {color} = color code, e.g. #{awg} AWG {color}, or #{awg} AWG for gauge only">
         </div>
         <table class="grid small" id="wiresTable">
           <thead><tr><th>Wire type</th><th>Color</th><th>AWG</th></tr></thead>
@@ -94,8 +104,8 @@
         <h2 class="mt">Your wire types</h2>
         <p class="hint">For circuits the standard types don't cover: safety, 120VAC control,
           transformer secondaries, ground and so on. Pick one in a motor or I/O row's
-          <b>Wire type</b> column to use it there. Each also gets its layer in every drawing,
-          ready to draw on in AutoCAD Electrical.</p>
+          <b>Wire type</b> column to use it there. With <b>By wire type</b>, each also gets its layer in every
+          drawing, ready to draw on in AutoCAD Electrical.</p>
         <table class="grid small" id="wireTypesTable">
           <thead><tr><th>Name</th><th>Color</th><th>AWG</th><th>Layer</th><th></th></tr></thead>
           <tbody></tbody>

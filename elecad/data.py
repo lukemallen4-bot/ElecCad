@@ -279,7 +279,8 @@ SCHEMA = {
     "control_settings": CONTROL_FIELDS,
     "devices": {"DI": sorted(INPUT_DEVICES), "DO": sorted(OUTPUT_DEVICES)},
     "title_block_sources": TB.SOURCES,
-    "wires": {"modes": WT.MODES, "colors": list(WT.COLORS), "gauges": WT.GAUGES,
+    "wires": {"modes": WT.MODES, "callouts": WT.CALLOUTS, "callout_format": WT.CALLOUT_FORMAT,
+              "colors": list(WT.COLORS), "gauges": WT.GAUGES,
               "types": [{"key": k, "label": label} for k, label, _, _ in WT.TYPES]},
 }
 
@@ -331,7 +332,7 @@ def normalize(data: dict) -> dict:
         for d in data.get("main_devices", []) if any(str(v).strip() for v in d.values())]
     out["dist_settings"].update({k: str(v).strip().upper() for k, v in
                                  (data.get("dist_settings") or {}).items() if str(v).strip()})
-    out["wires"].update({k: str(v).strip().upper() if k != "mode" else str(v)
+    out["wires"].update({k: str(v).strip().upper() if k not in WT.KEEP_CASE else str(v).strip()
                          for k, v in data.get("wires", {}).items() if str(v).strip()})
     out["wire_types"] = [{"name": str(t.get("name", "")).strip().upper(),
                           "color": str(t.get("color", "")).strip().upper(),
@@ -569,8 +570,18 @@ def validate(data: dict) -> list[Issue]:
             add(Issue("project", -1, key, "error",
                       "unknown placeholder; use {line} (and {phase} for power)"))
     w = data["wires"]
-    if w["mode"] not in WT.MODES:
+    if w["mode"] not in WT.MODES + WT.LEGACY_MODES:
         add(Issue("wires", -1, "mode", "error", "must be " + " or ".join(WT.MODES)))
+    if re.search(r'[<>/\\":;?*|,=`\s]', w.get("layer", "")):
+        add(Issue("wires", -1, "layer", "error",
+                  "a layer name can't have spaces or < > / \\ \" : ; ? * | , = `"))
+    if str(w.get("callouts", "on")).lower() not in WT.CALLOUTS:
+        add(Issue("wires", -1, "callouts", "error", "must be on or off"))
+    try:
+        w.get("callout_format", WT.CALLOUT_FORMAT).format(awg="18", color="BLU")
+    except (KeyError, IndexError, ValueError):
+        add(Issue("wires", -1, "callout_format", "error",
+                  "unknown placeholder; use {awg} and {color}"))
     for key, label, _, _ in WT.TYPES:
         if w[f"{key}_color"] not in WT.COLORS:
             add(Issue("wires", -1, f"{key}_color", "error",

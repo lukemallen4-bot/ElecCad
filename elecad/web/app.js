@@ -231,11 +231,31 @@ function renderWires() {
   const mode = $("#wireMode");
   mode.innerHTML = "";
   for (const m of W.modes) mode.add(new Option(m, m));
+  if (w.mode === "all white") {        // projects saved before v0.27
+    w.mode = "one wire layer"; w.layer = "WIRES"; w.callouts = "off";
+  }
+  for (const [k, v] of [["layer", "WIRES"], ["callouts", "on"], ["callout_format", W.callout_format]]) {
+    if (!w[k]) w[k] = v;
+  }
   mode.value = w.mode;
-  mode.onchange = () => { w.mode = mode.value; renderWires(); changed(); };
+  mode.onchange = () => { w.mode = mode.value; renderWires(); renderWireTypes(); changed(); };
+  const single = w.mode !== "by wire type";
+  const layer = $("#wireLayer");
+  layer.value = w.layer;
+  layer.disabled = !single;
+  layer.onchange = () => { w.layer = layer.value.trim().toUpperCase() || "WIRES"; layer.value = w.layer; changed(); };
+  const co = $("#wireCallouts");
+  co.innerHTML = "";
+  for (const c of W.callouts) co.add(new Option(c, c));
+  co.value = w.callouts;
+  const fmt = $("#wireCalloutFormat");
+  fmt.value = w.callout_format;
+  fmt.disabled = w.callouts === "off";
+  co.onchange = () => { w.callouts = co.value; renderWires(); changed(); };
+  fmt.onchange = () => { w.callout_format = fmt.value.trim() || W.callout_format; fmt.value = w.callout_format; changed(); };
   const tb = $("#wiresTable tbody");
   tb.innerHTML = "";
-  const off = w.mode === "all white";
+  const off = false;
   for (const t of W.types) {
     const tr = document.createElement("tr");
     const name = document.createElement("td");
@@ -316,7 +336,8 @@ function renderWireTypes() {
     }
     const layer = document.createElement("td");
     layer.className = "muted";
-    layer.textContent = `${t.color}_${String(t.awg).replace("/", "-")}AWG`;
+    layer.textContent = S.data.wires.mode === "by wire type"
+      ? `${t.color}_${String(t.awg).replace("/", "-")}AWG` : (S.data.wires.layer || "WIRES");
     tr.append(layer);
     const td = document.createElement("td");
     const del = document.createElement("button");

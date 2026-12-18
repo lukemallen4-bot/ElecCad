@@ -5,9 +5,10 @@
 A wire end may also land on another wire (a rung meeting a rail, or a branch
 tapping the 3-phase bus). Also fails if a wire runs straight through a
 terminal instead of stopping at it, or if any wiring is off a wire layer or
-has its own color instead of ByLayer. Wire layers are WIRES (white, when wire
-colors are "all white") or ACE wire-type layers like BLU_18AWG, whose color
-must match the wire color, and every one used must be listed in WD_M WIRELAYS.
+has its own color instead of ByLayer. Wire layers are the one wire layer named
+in WD_M WIRELAYS (WIRES by default, white) or ACE wire-type layers like
+BLU_18AWG, whose color must match the wire color, and every one used must be
+listed in WD_M WIRELAYS.
 """
 import re
 import sys
@@ -32,8 +33,13 @@ def check(path: str) -> list[str]:
                 points.append((a.dxf.insert.x, a.dxf.insert.y))
         if ins.dxf.name in ("HT0EC", "VT0EC"):
             terminals.append((ins.dxf.insert.x, ins.dxf.insert.y))
+    listed = {a.dxf.text for r in msp.query('INSERT[name=="WD_M"]') for a in r.attribs
+              if a.dxf.tag == "WIRELAYS"}
+    listed = set(",".join(listed).split(","))
+    single = {n for n in listed if n and not WIRE_LAYER.match(n)}   # the one wire layer
+
     def is_wire_layer(name):
-        return name == "WIRES" or WIRE_LAYER.match(name) is not None
+        return name in single or name == "WIRES" or WIRE_LAYER.match(name) is not None
 
     wires = [e for e in msp.query("LINE") if is_wire_layer(e.dxf.layer)]
     problems = []
@@ -46,13 +52,10 @@ def check(path: str) -> list[str]:
     if "WIRES" in doc.layers and doc.layers.get("WIRES").color != 7:
         problems.append("WIRES layer is not white (7)")
     used = {w.dxf.layer for w in wires}
-    for name in used - {"WIRES"}:
+    for name in used - {"WIRES"} - single:
         color = name.split("_")[0]
         if COLORS.get(color) != doc.layers.get(name).color:
             problems.append(f"layer {name} color {doc.layers.get(name).color} doesn't match {color}")
-    listed = {a.dxf.text for r in msp.query('INSERT[name=="WD_M"]') for a in r.attribs
-              if a.dxf.tag == "WIRELAYS"}
-    listed = set(",".join(listed).split(","))
     if used - listed:
         problems.append(f"wire layers missing from WD_M WIRELAYS: {sorted(used - listed)}")
 

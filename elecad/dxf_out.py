@@ -24,10 +24,11 @@ from . import titleblock as TB
 from .symbols import INVISIBLE, ensure_block, ensure_dot, h_align
 from . import cover
 
-# Wiring is drawn on wire-type layers named the ACE way (BLU_18AWG), whose
-# color is the wire's real color (wiretypes.py), or all on the white WIRES
-# layer when the project's wire colors are set to "all white". Every line is
-# ByLayer. Colors are only ever used for real meaning, never decoration.
+# Wiring is drawn on one wire layer (WIRES unless the project names another),
+# with each wire's color and gauge as callouts on WIRELBL, or on wire-type
+# layers named the ACE way (BLU_18AWG) whose color is the wire's real color
+# (wiretypes.py). Every line is ByLayer. Colors are only ever used for real
+# meaning, never decoration.
 LAYERS = {            # name: AutoCAD color index
     "BORDER": 7,
     "TITLE": 7,
@@ -38,6 +39,7 @@ LAYERS = {            # name: AutoCAD color index
     "LINENO": 8,
     "TERMS": 6,       # magenta
     "TEXT": 7,
+    WT.CALLOUT_LAYER: 7,   # wire color / gauge callouts
 }
 TXT_H = 0.07
 DESC_WRAP = {"DI": 32, "DO": 26}   # characters per description line
@@ -213,6 +215,21 @@ def _wire_layer(msp, project: Project, key: str, motor=None, wire_type: str = ""
     return WT.ensure_layer(msp.doc, WT.layer_for(project, key, motor, wire_type))
 
 
+CALLOUT_H = 0.05
+_called_out: set[str] = set()     # callouts already on this ladder (reset per ladder)
+
+
+def _callout(msp, project: Project, key: str, x: float, y: float, motor=None,
+             wire_type: str = "", align=TextEntityAlignment.TOP_CENTER, once: bool = True) -> None:
+    """Color / gauge callout (e.g. '#18 AWG BLU') at x, y. With once, each
+    callout text goes on a ladder only once, at the first wire that has it."""
+    text = WT.callout(project, key, motor, wire_type)
+    if not text or (once and text in _called_out):
+        return
+    _called_out.add(text)
+    _text(msp, text, x, y, h=CALLOUT_H, layer=WT.CALLOUT_LAYER, align=align)
+
+
 def _draw_rails(msp, project: Project, sheet: Sheet) -> None:
     top, bottom = GEO["rail_top_y"], sheet.rungs[-1].y - 0.2
     lx, rx = GEO["left_rail_x"], GEO["right_rail_x"]
@@ -223,6 +240,8 @@ def _draw_rails(msp, project: Project, sheet: Sheet) -> None:
           align=TextEntityAlignment.BOTTOM_CENTER)
     _text(msp, "0VDC", rx, top + 0.08, h=0.09, layer="TEXT",
           align=TextEntityAlignment.BOTTOM_CENTER)
+    for x, key in ((lx, "dc_pos"), (rx, "dc_com")):
+        _callout(msp, project, key, x, top + 0.25, align=TextEntityAlignment.BOTTOM_CENTER)
 
     # Supply to the card: +24V feeds output cards, inputs return to 0V.
     y = supply_y()
@@ -281,6 +300,13 @@ def _draw_rungs(msp, project: Project, sheet: Sheet) -> None:
                 # Wire number block on the wire, near the PLC card.
                 x = w.end[0] - 0.45 if sheet.io_type == "DI" else w.start[0] + 0.45
                 _wire_number(msp, w.number, x, w.start[1], vertical=False)
+                # Callout under the wire, clear of the terminal and its label.
+                if sheet.io_type == "DI":
+                    cx, align = w.end[0] - 1.0, TextEntityAlignment.TOP_RIGHT
+                else:
+                    cx, align = w.start[0] + 0.08, TextEntityAlignment.TOP_LEFT
+                _callout(msp, project, key, cx, w.start[1] - 0.04,
+                         wire_type=WT.row_type(sheet, key, rung.io), align=align)
         _draw_terminals(msp, rung.terminals)
         for s in rung.symbols:
             wrap = int(DESC_WRAP[sheet.io_type] * TXT_H / (TXT_H + project.text_add))
@@ -324,6 +350,7 @@ def _draw_bus(msp, project: Project, sheet: Sheet, names=("L1", "L2", "L3")) -> 
         _text(msp, name, x0 - 0.08, y, layer="TEXT", align=TextEntityAlignment.MIDDLE_RIGHT)
     top = PGEO["bus_y"][0] + 0.12
     _text(msp, f"{project.supply}  {sheet.bus_from}", x0, top, h=0.08, layer="TEXT")
+    _callout(msp, project, "power", x0, top + 0.14, align=TextEntityAlignment.BOTTOM_LEFT)
     if sheet.bus_to:
         _text(msp, sheet.bus_to, x1, PGEO["bus_y"][len(names) - 1] - 0.12, h=0.08, layer="TEXT",
               align=TextEntityAlignment.TOP_RIGHT)
@@ -337,10 +364,8 @@ def _draw_branches(msp, project: Project, sheet: Sheet, horizontal: bool = False
         layer = _wire_layer(msp, project, "power", b.motor, b.motor.wire_type)
         for x, y in zip(phase_xs(b.x), PGEO["bus_y"]):
             _dot(msp, x, y, layer)
-        size = b.motor.wire_size
-        if WT.by_type(project):          # e.g. "#12 AWG BLK"
-            color, awg = WT.spec(project, "power", b.motor, b.motor.wire_type)
-            size = f"#{awg} AWG {color}"
+        # e.g. "#12 AWG BLK"; callouts off: the motor's Wire size as typed
+        size = WT.callout(project, "power", b.motor, b.motor.wire_type) or b.motor.wire_size
         wire_size_done = False
         for w in b.wires:
             msp.add_line(w.start, w.end, dxfattribs={"layer": layer})
@@ -351,7 +376,7 @@ def _draw_branches(msp, project: Project, sheet: Sheet, horizontal: bool = False
             _wire_number(msp, w.number, w.start[0], mid_y, vertical=True)
             if not wire_size_done and size:
                 _text(msp, size, b.x + 0.38, mid_y, h=0.06,
-                      layer="TEXT", align=TextEntityAlignment.MIDDLE_LEFT)
+                      layer=WT.CALLOUT_LAYER, align=TextEntityAlignment.MIDDLE_LEFT)
                 wire_size_done = True
         _draw_terminals(msp, b.terminals, horizontal)
         for s in b.symbols:
@@ -377,6 +402,8 @@ def _draw_vertical_bus(msp, project: Project, sheet: Sheet, T, names=("L1", "L2"
     if sheet.bus_to:
         _text(msp, sheet.bus_to, xs[0] - 0.1, bottom - 0.12, h=0.08, layer="TEXT",
               align=TextEntityAlignment.TOP_LEFT)
+    _callout(msp, project, "power", xs[0] - 0.1, bottom - (0.28 if sheet.bus_to else 0.12),
+             align=TextEntityAlignment.TOP_LEFT)
 
 
 def _turn(msp, entities, T) -> None:
@@ -433,9 +460,8 @@ def _draw_feeders(msp, project: Project, sheet: Sheet, horizontal: bool = False)
         for x, y in zip(pole_xs(f.x, len(conds)), PGEO["bus_y"]):
             _dot(msp, x, y, layer)
         size = d.wire_size
-        if size and WT.by_type(project):          # e.g. "#8 AWG BLK"
-            color, awg = WT.spec(project, "power", d, d.wire_type)
-            size = f"{size} {color}"
+        if size and WT.callouts_on(project):     # e.g. "#8 AWG BLK" (sized: always noted)
+            size = WT.callout(project, "power", d, d.wire_type)
         size_done = False
         for w in f.wires:
             msp.add_line(w.start, w.end, dxfattribs={"layer": layer})
@@ -444,7 +470,7 @@ def _draw_feeders(msp, project: Project, sheet: Sheet, horizontal: bool = False)
             mid_y = (w.start[1] + w.end[1]) / 2
             _wire_number(msp, w.number, w.start[0], mid_y, vertical=True)
             if not size_done and size:
-                _text(msp, size, f.x + 0.38, mid_y, h=0.06, layer="TEXT",
+                _text(msp, size, f.x + 0.38, mid_y, h=0.06, layer=WT.CALLOUT_LAYER,
                       align=TextEntityAlignment.MIDDLE_LEFT)
                 size_done = True
         _draw_terminals(msp, f.terminals, horizontal)
@@ -474,6 +500,8 @@ def _draw_main(msp, project: Project, sheet: Sheet) -> None:
     for y, name in zip(g["bus_y"], names):
         _text(msp, name, g["bus_right_x"] + 0.08, y, layer="TEXT",
               align=TextEntityAlignment.MIDDLE_LEFT)
+    _callout(msp, project, "power", g["bus_right_x"], g["bus_y"][0] + 0.12,
+             align=TextEntityAlignment.BOTTOM_RIGHT)
     # Panel full-load amps at the main disconnect.
     fla = full_load_amps(project)
     if fla:
@@ -540,15 +568,23 @@ def _draw_control(msp, project: Project, sheet: Sheet) -> None:
             if not (w.number and w.show_label):
                 continue
             if w.start[0] == w.end[0]:
-                _wire_number(msp, w.number, w.start[0], (w.start[1] + w.end[1]) / 2, vertical=True)
+                y = (w.start[1] + w.end[1]) / 2
+                _wire_number(msp, w.number, w.start[0], y, vertical=True)
+                _callout(msp, project, key, w.start[0] + 0.32, y,   # clear of a 2nd conductor
+                         align=TextEntityAlignment.MIDDLE_LEFT)
             else:
-                _wire_number(msp, w.number, (w.start[0] + w.end[0]) / 2, w.start[1], vertical=False)
+                x = (w.start[0] + w.end[0]) / 2
+                _wire_number(msp, w.number, x, w.start[1], vertical=False)
+                _callout(msp, project, key, x, w.start[1] - 0.04)
 
     wires(col.wires)
     # Rail labels above the rails.
     for x, label in zip((GEO["left_rail_x"], GEO["right_rail_x"]), sheet.rails):
         top = max(max(w.start[1], w.end[1]) for w in col.wires if w.start[0] == w.end[0] == x)
         _text(msp, label, x, top + 0.08, h=0.09, align=TextEntityAlignment.BOTTOM_CENTER)
+        rail = next(w for w in col.wires if w.start[0] == w.end[0] == x)
+        _callout(msp, project, WT.classify(sheet, rail), x, top + 0.25,
+                 align=TextEntityAlignment.BOTTOM_CENTER)
     for s in col.symbols:
         extra = {}
         if s.description:
@@ -571,9 +607,10 @@ def _draw_control(msp, project: Project, sheet: Sheet) -> None:
 
 def _set_wire_layers(msp, extra=()) -> None:
     """Tell ACE (WD_M's WIRELAYS) which layers are wire layers: those used on
-    this sheet plus the project's own wire types."""
+    this sheet plus extra (the one wire layer, or the project's own wire types)."""
+    extra = set(extra)
     layers = sorted({e.dxf.layer for e in msp.query("LINE")
-                     if e.dxf.layer == "WIRES" or e.dxf.layer.endswith("AWG")} | set(extra))
+                     if e.dxf.layer in extra or e.dxf.layer.endswith("AWG")} | extra)
     for ref in msp.query('INSERT[name=="WD_M"]'):
         for a in ref.attribs:
             if a.dxf.tag == "WIRELAYS":
@@ -582,6 +619,7 @@ def _set_wire_layers(msp, extra=()) -> None:
 
 def _draw_ladder(msp, project: Project, sheet: Sheet) -> None:
     """Everything on the sheet but the title block and WD_M, for one ladder."""
+    _called_out.clear()
     if sheet.kind in ("title", "index"):
         # Drawn inside a block, so ACE never mistakes the table lines for wires.
         name = "EC_TITLE_PAGE" if sheet.kind == "title" else "EC_SHEET_INDEX"
@@ -684,7 +722,7 @@ def write_sheet(project: Project, sheet, out_dir: Path) -> Path:
         _grow_text(msp, project.text_add)
     for name in WT.custom_layers(project):      # ready to draw on in ACE
         WT.ensure_layer(doc, name)
-    _set_wire_layers(msp, WT.custom_layers(project))
+    _set_wire_layers(msp, set(WT.custom_layers(project)) | WT.wire_layers(project))
     path = out_dir / f"{project.drawing_prefix}-{number:03d}.dxf"
     doc.saveas(path)
     return path

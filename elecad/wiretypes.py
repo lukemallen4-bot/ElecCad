@@ -1,11 +1,19 @@
 """Wire types: the color and gauge of each kind of wire, from the project data.
 
-Each wire is drawn on a layer named after its type, the way AutoCAD
-Electrical names wire-type layers (color_gaugeAWG, e.g. BLU_18AWG), and the
-layer's color shows the wire color on screen. The color and gauge also go in
-the wire list, so the drawing and the pull list always match what's in the
-field. Setting "Wire colors" to "all white" puts every wire back on the
-single white WIRES layer.
+Wire layers ("mode"):
+    one wire layer  (default since v0.27) every wire on one ByLayer layer,
+                    "layer" (WIRES unless set), the way ACE's default WIRES
+                    layer works. Color and gauge are shown as callouts.
+    by wire type    each wire on a layer named after its type, the way AutoCAD
+                    Electrical names wire-type layers (color_gaugeAWG, e.g.
+                    BLU_18AWG), the layer's color showing the wire color.
+    all white       (projects saved before v0.27) = one wire layer, WIRES, no callouts.
+
+Callouts ("callouts" on/off, "callout_format" e.g. "#{awg} AWG {color}"):
+text beside the wiring giving its color and gauge. On a ladder each distinct
+wire (type, color, gauge) is called out once, at its first wire; rails and
+buses at their top. The color and gauge also go in the wire list either way,
+so the drawing and the pull list always match what's in the field.
 
 Wire types (key: what it covers):
     dc_pos   +24VDC: the left rail, and the +24V feed to devices and output cards
@@ -54,11 +62,18 @@ TYPES = [
     ("ac_neu", "120VAC grounded (X2 / neutral)", "WHT", "14"),
     ("gnd", "Ground (bonds to PE)", "GRN", "14"),
 ]
-MODES = ["by wire type", "all white"]
+MODES = ["one wire layer", "by wire type"]
+LEGACY_MODES = ["all white"]          # still read from older projects
+CALLOUTS = ["on", "off"]
+CALLOUT_FORMAT = "#{awg} AWG {color}"
+CALLOUT_LAYER = "WIRELBL"
+# Settings that keep their case (the rest are color / gauge codes, upper case).
+KEEP_CASE = ("mode", "callouts", "callout_format")
 
 
 def defaults() -> dict[str, str]:
-    out = {"mode": MODES[0]}
+    out = {"mode": MODES[0], "layer": "WIRES", "callouts": "on",
+           "callout_format": CALLOUT_FORMAT}
     for key, _, color, awg in TYPES:
         out[f"{key}_color"] = color
         out[f"{key}_awg"] = awg
@@ -71,8 +86,38 @@ def gauge_from_text(text: str) -> str:
     return m.group(1) if m and m.group(1) in GAUGES else ""
 
 
+def settings(project: Project) -> dict[str, str]:
+    """The project's wire settings over the defaults. "all white" (before
+    v0.27) reads as one WIRES layer with no callouts, so old drawings look the same."""
+    w = {**defaults(), **{k: v for k, v in (project.wires or {}).items() if v}}
+    if w["mode"] == "all white":
+        w.update(mode="one wire layer", layer="WIRES", callouts="off")
+    return w
+
+
 def by_type(project: Project) -> bool:
-    return (project.wires or {}).get("mode", MODES[0]) != "all white"
+    return settings(project)["mode"] == "by wire type"
+
+
+def single_layer(project: Project) -> str:
+    """The one wire layer's name (one-wire-layer mode)."""
+    return (settings(project)["layer"] or "WIRES").strip().upper()
+
+
+def callouts_on(project: Project) -> bool:
+    return str(settings(project)["callouts"]).lower() != "off"
+
+
+def callout(project: Project, key: str, motor: Motor | None = None,
+            wire_type: str = "") -> str:
+    """Callout text for a wire, e.g. '#18 AWG BLU' ('' with callouts off)."""
+    if not callouts_on(project):
+        return ""
+    color, awg = spec(project, key, motor, wire_type)
+    try:
+        return settings(project)["callout_format"].format(awg=awg, color=color).strip()
+    except (KeyError, IndexError, ValueError):
+        return CALLOUT_FORMAT.format(awg=awg, color=color)
 
 
 def custom(project: Project, name: str) -> dict | None:
@@ -88,7 +133,7 @@ def spec(project: Project, key: str, motor: Motor | None = None,
     """(color, gauge) for a wire, e.g. ('BLU', '18').
 
     key: the standard wire type; wire_type: the row's own wire type, if it has one."""
-    w = {**defaults(), **{k: v for k, v in (project.wires or {}).items() if v}}
+    w = settings(project)
     color, awg = w[f"{key}_color"], w[f"{key}_awg"]
     own = custom(project, wire_type) if wire_type else None
     if own:
@@ -136,9 +181,9 @@ def classify(sheet: Sheet, wire: Wire | None = None, rail: str = "") -> str:
 
 def layer_for(project: Project, key: str, motor: Motor | None = None,
               wire_type: str = "") -> str:
-    """The layer to draw this wire on (WIRES when wires are all white)."""
+    """The layer to draw this wire on (the one wire layer unless by wire type)."""
     if not by_type(project):
-        return "WIRES"
+        return single_layer(project)
     return layer_name(*spec(project, key, motor, wire_type))
 
 
@@ -150,8 +195,13 @@ def custom_layers(project: Project) -> list[str]:
                    if t.get("color") in COLORS and t.get("awg") in GAUGES})
 
 
+def wire_layers(project: Project) -> set[str]:
+    """Every layer name wiring can be on in this project (for WD_M WIRELAYS)."""
+    return {single_layer(project)} if not by_type(project) else set()
+
+
 def ensure_layer(doc, name: str) -> str:
     if name not in doc.layers:
-        color = COLORS.get(name.split("_")[0], 7)
+        color = COLORS.get(name.split("_")[0], 7) if name.endswith("AWG") else 7
         doc.layers.add(name, color=color)
     return name

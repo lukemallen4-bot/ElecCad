@@ -1,4 +1,4 @@
-# ElecCAD v0.26
+# ElecCAD v0.27
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -255,7 +255,7 @@ ACADE expects. Components also have `LOC` (FIELD for field devices), `INST`,
 
 | block | used for |
 |---|---|
-| `WD_M` | drawing settings at 0,0: `WIRELAYS` = the wire layers used on that sheet (e.g. `BLU_16AWG,BLU_18AWG,WHT-BLU_16AWG`), `WIRENO_LAY = WIRENO`, reference-based tags/wires, rung spacing, ladder direction |
+| `WD_M` | drawing settings at 0,0: `WIRELAYS` = the wire layers: the one wire layer (`WIRES` by default), or with wire-type layers those used on that sheet (e.g. `BLU_16AWG,BLU_18AWG,WHT-BLU_16AWG`), `WIRENO_LAY = WIRENO`, reference-based tags/wires, rung spacing, ladder direction |
 | `WD_MLRH` / `WD_MLRV` | ladder master line reference (first line/column number, rung spacing, rung count) |
 | `WD_WNH` / `WD_WNV` | wire numbers (`WIRENO`), inserted on the wire |
 | `HT0EC` / `VT0EC` | terminals (`TAGSTRIP`, `TERM01`); `T0` means the wire number carries through |
@@ -266,8 +266,8 @@ ACADE expects. Components also have `LOC` (FIELD for field devices), `INST`,
 
 1. Add the DXFs to a new ACADE project and open one.
 2. If ACADE offers to update the `WD_M` block, accept. Then check Drawing
-   Properties > Layers to confirm the wire-type layers (`BLU_18AWG` etc.)
-   are wire layers, and that ACADE's Wire Type dialog shows them.
+   Properties > Layers to confirm the wire layer (`WIRES`, or the wire-type
+   layers like `BLU_18AWG` when wires are drawn by wire type) is a wire layer.
 3. Hover or use Edit Component on a relay contact. It should show its
    parent coil. Run Cross-Reference > Update to see if ACADE agrees with the
    generated `XREF`s.
@@ -357,15 +357,34 @@ CSV --> cli.py --> layout.py --> model.py --> dxf_out.py --> .dxf
 
 ## Layers
 
-BORDER, TITLE, wire-type layers (e.g. BLU_18AWG) or WIRES (white), WIRENO (yellow), SYMS, PLC (cyan), LINENO, TERMS (magenta), TEXT
+BORDER, TITLE, WIRES (white; the one wire layer, renameable) or wire-type layers (e.g. BLU_18AWG), WIRELBL (wire color/gauge callouts), WIRENO (yellow), SYMS, PLC (cyan), LINENO, TERMS (magenta), TEXT
 
 ### Wire colors and sizes
 
-Each wire is drawn on a wire-type layer named the way AutoCAD Electrical names
+Since v0.27 every wire is drawn on **one wire layer** by default, `WIRES`
+(white, ByLayer), the way AutoCAD Electrical's own default works, and each
+wire's color and gauge is written beside it as a **callout** (e.g.
+`#18 AWG BLU`, on layer `WIRELBL`). Callouts are kept clean: on a ladder each
+kind of wire (type, color and gauge) is called out once, at its first wire, and
+the rails and buses at their top; every motor and distribution branch gets its
+own. Project tab, **Wire colors & sizes**:
+
+| setting | project file (`"wires"`) | default |
+|---|---|---|
+| Wire layers | `mode`: `one wire layer` or `by wire type` | one wire layer |
+| Wire layer name | `layer` | WIRES |
+| Color / gauge callouts | `callouts`: `on` or `off` | on |
+| Callout format | `callout_format`, with `{awg}` and `{color}` | `#{awg} AWG {color}` |
+
+For gauge-only callouts use `#{awg} AWG`. With callouts off, a branch still
+shows the Wire size typed on its row.
+
+**By wire type** (the only choice before v0.27, and what older saved projects
+keep) puts each wire on a wire-type layer named the way AutoCAD Electrical names
 them, `COLOR_GAUGEAWG` (e.g. `BLU_18AWG`, `WHT-BLU_16AWG`, `BLK_12AWG`), and
-the layer's color is the wire's real color. Every line is ByLayer. The wire list
-(`wire_list.csv`) has COLOR and AWG columns from the same settings, so the
-drawing and the pull list always agree.
+the layer's color is the wire's real color. Every line is ByLayer either way.
+The wire list (`wire_list.csv`) has COLOR and AWG columns from the same
+settings in both modes, so the drawing and the pull list always agree.
 
 ![Wire colors and sizes on the Project tab](docs/app_wire_colors.png)
 ![Output sheet with DC outputs set to RED 16 AWG](docs/app_wire_colors_sheet.png)
@@ -399,7 +418,7 @@ the Project tab (**+ Add wire type**): a name, a color and an AWG, e.g.
   colors that rung's signal wires (device, terminal, PLC point); the shared
   +24VDC/0VDC rails stay standard. On a motor row it colors the whole branch
   (the motor's Wire size column still sets the gauge if it's filled in).
-- every one of your wire types gets its layer (e.g. `YEL_18AWG`) in every
+- with wires by wire type, every one of your wire types gets its layer (e.g. `YEL_18AWG`) in every
   drawing and is listed in `WD_M` `WIRELAYS`, so it's ready to draw on in
   AutoCAD Electrical even where the generator doesn't use it yet.
 - the wire list's **WIRE TYPE** column shows which type each wire is.
@@ -410,10 +429,10 @@ Wire types that share a color and gauge share a layer, the same as in ACE,
 where a wire type is its color and size. The example project has one:
 `SAFETY 24VDC` on the emergency stop reset (PB102).
 
-**Wire colors: all white** puts every wire on the single white `WIRES` layer
-instead, exactly as before v0.13. Colors are only ever used for real meaning,
+Projects saved with the old **all white** setting open as one `WIRES` layer
+with callouts off, so they draw exactly as before. Colors are only ever used for real meaning,
 never decoration. `tests/check_connections.py` fails if any wiring is off a wire
-layer, has its own color, sits on a layer whose color doesn't match its name, or
+layer (the one wire layer named in `WD_M` `WIRELAYS`, or a wire-type layer), has its own color, sits on a layer whose color doesn't match its name, or
 isn't listed in `WD_M` `WIRELAYS`.
 
 ## Title page, sheet index and sheet sections
@@ -738,6 +757,9 @@ preview; a drawing-area setting comes with the sheet sections in the plan.
   0.05-0.09 in becomes 0.08-0.12 in; catalog numbers inside device boxes keep their length
 - [x] v0.26: ElecCad ASG logo in the app's top bar and loading screen (elecad/web/logo.svg,
   made from the logo DXF and recoloured for the dark theme)
+- [x] v0.27: One wire layer (WIRES, ByLayer) by default with wire color/gauge callouts
+  (on/off and format on the Project tab); per-color wire-type layers kept as an option.
+  The command line now also reads a saved project's transformers and power supplies
 - [ ] Auto-size the motor branches themselves (protection and wire on the motor sheets)
 - [ ] 120VAC control circuits (E-stop strings, contactor coils) and safety at sheet 50
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically
