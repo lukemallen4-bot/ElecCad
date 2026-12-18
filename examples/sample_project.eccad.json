@@ -449,7 +449,9 @@
     "main_power": "4",
     "motors": "10",
     "plc_io": "70",
-    "distribution": "6"
+    "distribution": "6",
+    "control": "30",
+    "dc_power": ""
   },
   "main_power": {
     "volts": "480",
@@ -555,6 +557,105 @@
       "location": "FIELD",
       "terminal_strip": "",
       "wire_type": ""
+    },
+    {
+      "tag": "",
+      "description": "Control transformer XF3000",
+      "feeds": "",
+      "max_amps": "",
+      "continuous": "YES",
+      "protection": "FU",
+      "rating": "",
+      "wire_size": "",
+      "to": "",
+      "location": "PANEL",
+      "terminal_strip": "",
+      "wire_type": ""
+    }
+  ],
+  "control_settings": {
+    "xfmr_spare": "25",
+    "ps_spare": "25",
+    "ps_efficiency": "85",
+    "ground_x2": "yes",
+    "ground_0v": "yes"
+  },
+  "transformers": [
+    {
+      "tag": "",
+      "description": "Control power transformer",
+      "fed_from": "FU700",
+      "primary": "",
+      "secondary": "120",
+      "va": "",
+      "other_amps": "2",
+      "pri_protection": "FU",
+      "pri_rating": "",
+      "sec_protection": "FU",
+      "sec_rating": "",
+      "model": ""
+    }
+  ],
+  "power_supplies": [
+    {
+      "tag": "",
+      "description": "24VDC control power",
+      "fed_from": "",
+      "volts": "24",
+      "load_amps": "",
+      "rated_amps": "",
+      "protection": "CB",
+      "rating": "",
+      "model": ""
+    },
+    {
+      "tag": "",
+      "description": "24VDC field devices",
+      "fed_from": "",
+      "volts": "24",
+      "load_amps": "3",
+      "rated_amps": "",
+      "protection": "CB",
+      "rating": "",
+      "model": ""
+    }
+  ],
+  "dc_circuits": [
+    {
+      "tag": "",
+      "description": "PLC rack and I/O power",
+      "supply": "",
+      "amps": "2",
+      "protection": "CB",
+      "rating": "",
+      "to": "SHEET 70"
+    },
+    {
+      "tag": "",
+      "description": "Operator HMI",
+      "supply": "",
+      "amps": "1",
+      "protection": "CB",
+      "rating": "",
+      "to": "HMI-1"
+    },
+    {
+      "tag": "",
+      "description": "Field sensors, conveyor 1-3",
+      "supply": "",
+      "amps": "1.5",
+      "protection": "CB",
+      "rating": "",
+      "to": "JB-1"
+    },
+    {
+      "tag": "",
+      "description": "Safety relay",
+      "supply": "",
+      "amps": "0.5",
+      "protection": "FU",
+      "rating": "",
+      "to": ""
     }
   ]
 }

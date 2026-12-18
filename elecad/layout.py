@@ -70,7 +70,7 @@ def make_address(io: IOPoint, platform: str) -> str:
 # Sheet sections: where each kind of sheet starts. Title page and sheet index
 # are sheets 1 and 2; the rest start at a number you can change.
 SECTIONS = {"title_page": "yes", "sheet_index": "yes", "main_sheet": "yes", "main_power": "4",
-            "distribution": "6", "motors": "10", "plc_io": "70"}
+            "distribution": "6", "motors": "10", "control": "30", "dc_power": "", "plc_io": "70"}
 
 
 def section_starts(project: Project) -> dict[str, int]:
@@ -88,7 +88,7 @@ def _sheets_for(n: int) -> int:
 
 def build_project(project: Project, points: list[IOPoint],
                   modules: dict[int, str], motors: list[Motor] = (),
-                  dist: list[DistBranch] = ()) -> Project:
+                  dist: list[DistBranch] = (), control=None) -> Project:
     """Title page and index, main power, distribution, motor power sheets, then
     I/O sheets grouped by (I/O type, slot); each section starts at its own
     sheet number. Motors fed by a distribution branch get their own motor
@@ -139,6 +139,18 @@ def build_project(project: Project, points: list[IOPoint],
         raise ValueError(f"the motor sheets ({sec['motors']} to {sheet_no - 1}) run into the "
                          f"PLC/IO section at {sec['plc_io']}; move the PLC/IO start up "
                          "on the Project tab")
+    if control is not None and control.sheets:
+        # Transformers / 120VAC and 24VDC sheets (control.py plans them).
+        from .ctrl_layout import build_control_sheets
+        first = min(control.sheets)
+        if motors and sheet_no > first:
+            raise ValueError(f"the motor sheets ({sec['motors']} to {sheet_no - 1}) run into the "
+                             f"control power sheets at {first}; move the control start on the "
+                             "Sheets tab")
+        if points and max(control.sheets) >= sec["plc_io"]:
+            raise ValueError(f"the control power sheets ({first} to {max(control.sheets)}) run "
+                             f"into the PLC/IO section at {sec['plc_io']}")
+        build_control_sheets(project, control)
     sheet_no = sec["plc_io"]
     groups: dict[tuple[str, int], list[IOPoint]] = defaultdict(list)
     for p in points:

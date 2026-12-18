@@ -26,8 +26,10 @@ from . import ace
 from .model import PlacedSymbol, Project
 
 COILS = {"CR"}
-POWER_PARENTS = {"DISC3", "CB3", "MCP3", "FU3", "VFD", "CB2", "FU2", "CB1P", "FU1P"}
-CHILD_KIND = {"NO": "NO", "NC": "NC", "DOL": "PWR"}
+POWER_PARENTS = {"DISC3", "CB3", "MCP3", "FU3", "VFD", "CB2", "FU2", "CB1P", "FU1P", "XFMR1"}
+OTHER_PARENTS = {"PS"}          # a power supply (AC side); its DC side is a child
+CHILD_KIND = {"NO": "NO", "NC": "NC", "DOL": "PWR", "PSDC": "DC"}
+CHILD_PREFIX = {"PWR": "COIL ", "DC": "AC IN "}
 
 
 @dataclass
@@ -53,9 +55,9 @@ def _all_symbols(project: Project) -> list[Placed]:
     for sheet in project.sheets:
         for rung in sheet.rungs:
             out += [Placed(s, sheet.number, rung.line_ref) for s in rung.symbols]
-        for b in list(sheet.branches) + list(sheet.feeders):
+        for b in list(sheet.branches) + list(sheet.feeders) + list(sheet.columns):
             out += [Placed(s, sheet.number, b.col_ref) for s in b.symbols
-                    if not s.symbol.startswith("DEST")]
+                    if not s.symbol.startswith("DEST") and s.tag]
     return out
 
 
@@ -74,7 +76,7 @@ def build_xrefs(project: Project) -> tuple[list[XrefRow], list[str]]:
                 continue
             parents[p.symbol.tag] = p
     for p in placed:
-        if p.symbol.symbol in POWER_PARENTS and p.symbol.tag not in parents:
+        if p.symbol.symbol in POWER_PARENTS | OTHER_PARENTS and p.symbol.tag not in parents:
             parents[p.symbol.tag] = p
 
     rows: list[XrefRow] = []
@@ -89,7 +91,7 @@ def build_xrefs(project: Project) -> tuple[list[XrefRow], list[str]]:
             fam = ace.family_for(parent.symbol.symbol, parent.symbol.tag)
             parent.symbol.attrs["FAMILY"] = fam
             p.symbol.attrs["FAMILY"] = fam
-            prefix = "COIL " if kind == "PWR" else ""
+            prefix = CHILD_PREFIX.get(kind, "")
             p.symbol.attrs["XREF"] = f"{prefix}{parent.ref}"
             children_of.setdefault(p.symbol.tag, []).append((kind, p.ref))
         rows.append(XrefRow(p.symbol.tag, parent.symbol.symbol if parent else "",

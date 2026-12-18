@@ -80,6 +80,43 @@ def write_dist_schedule(project: Project, out_dir: Path) -> Path | None:
     return path
 
 
+def write_control_schedule(project: Project, plan, out_dir: Path) -> Path | None:
+    """Control power: each transformer, power supply and 24VDC circuit, with the
+    calculated sizes beside the ones drawn."""
+    if plan is None or not plan.sheets:
+        return None
+    path = out_dir / "control_power_schedule.csv"
+    with path.open("w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["TRANSFORMERS"])
+        w.writerow(["TAG", "DESCRIPTION", "FED FROM", "VOLTS", "LOAD VA", "SIZED FOR VA",
+                    "CALC SIZE", "SIZE", "PRI A", "SEC A", "PRIMARY", "CALC PRI", "PRI RATING",
+                    "PRI MAX", "SECONDARY", "CALC SEC", "SEC RATING", "SEC MAX", "RULE", "SHEET"])
+        for x in plan.xfmrs:
+            w.writerow([x.tag, x.description, x.fed_from or "MAIN BUS", f"{x.primary}-{x.secondary}",
+                        f"{x.load_va:g}", f"{x.design_va:g}", x.calc_va, x.va, f"{x.pri_amps:.2f}",
+                        f"{x.sec_amps:.2f}", x.pri_protection, x.calc_pri, x.pri_rating, x.pri_max,
+                        x.sec_protection, x.calc_sec, x.sec_rating, x.sec_max, x.rule, x.sheet])
+        w.writerow([])
+        w.writerow(["POWER SUPPLIES"])
+        w.writerow(["TAG", "DESCRIPTION", "FED FROM", "DC VOLTS", "LOAD A", "LOAD FROM", "CALC SIZE",
+                    "SIZE", "OUTPUT W", "INPUT VA", "INPUT A", "PROTECTION", "CALC RATING", "RATING",
+                    "AC SHEET", "LINE", "DC SHEET"])
+        for s in plan.supplies:
+            w.writerow([s.tag, s.description, s.fed_from or "MAIN SUPPLY", s.volts, f"{s.load:g}",
+                        s.load_from, s.calc_amps, s.rated_amps, f"{s.watts:g}", f"{s.input_va:g}",
+                        f"{s.input_amps:g}", s.protection, s.calc_rating, s.rating, s.sheet, s.line,
+                        s.dc_sheet])
+        w.writerow([])
+        w.writerow(["24VDC CIRCUITS"])
+        w.writerow(["TAG", "DESCRIPTION", "SUPPLY", "LOAD A", "PROTECTION", "CALC RATING", "RATING",
+                    "GOES TO", "SHEET", "LINE"])
+        for c in plan.circuits:
+            w.writerow([c.tag, c.description, c.supply, c.amps, c.protection, c.calc_rating,
+                        c.rating, c.to, c.sheet, c.line])
+    return path
+
+
 def write_io_report(project: Project, out_dir: Path) -> Path:
     path = out_dir / "io_report.csv"
     with path.open("w", newline="") as f:

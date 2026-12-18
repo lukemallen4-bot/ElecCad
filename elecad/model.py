@@ -76,6 +76,79 @@ class DistBranch:
 
 
 @dataclass
+class ControlXfmr:
+    """A control transformer: off the 3-phase (or single-phase) power down to
+    120VAC control power. Sizes left blank are calculated (sizing.py) from the
+    power supplies and other loads on its secondary."""
+    tag: str                        # e.g. XF3000; generated if blank
+    description: str
+    fed_from: str = ""              # distribution branch tag; "" = the main bus
+    primary: str = ""               # volts; "" = the supply voltage
+    secondary: str = "120"
+    va: str = ""                    # as drawn (typed, else calculated), e.g. 500VA
+    other_amps: str = ""            # other loads on the secondary, amps
+    pri_protection: str = "FU"      # FU or CB
+    pri_rating: str = ""            # as drawn
+    sec_protection: str = "FU"      # FU, CB or NONE
+    sec_rating: str = ""
+    model: str = ""
+    load_va: float = 0.0            # calculated: what the secondary carries
+    design_va: float = 0.0          # load + spare capacity
+    calc_va: str = ""
+    pri_amps: float = 0.0           # rated currents at the size drawn
+    sec_amps: float = 0.0
+    calc_pri: str = ""
+    calc_sec: str = ""
+    pri_max: str = ""               # 450.3(B) maximums
+    sec_max: str = ""
+    rule: str = ""
+    sheet: int = 0
+    source: str = ""                # e.g. FROM CB603, SHEET 6
+    pri_names: tuple = ("L1", "L2") # the two supply conductors it's connected to
+
+
+@dataclass
+class PowerSupply:
+    """A DC power supply (120VAC in, 24VDC out), drawn on its transformer's
+    sheet (AC input) and on a 24VDC sheet of its own (DC output)."""
+    tag: str                        # e.g. PS3001; generated if blank
+    description: str
+    fed_from: str = ""              # transformer tag; "" = the first transformer
+    volts: str = "24"               # DC output volts
+    load_amps: str = ""             # typed DC load
+    rated_amps: str = ""            # as drawn (typed, else calculated)
+    protection: str = "CB"          # AC input protection: CB, FU or NONE
+    rating: str = ""                # as drawn
+    model: str = ""
+    load: float = 0.0               # calculated DC load, amps
+    load_from: str = ""             # TYPED, CIRCUITS or I/O ESTIMATE
+    calc_amps: str = ""
+    watts: float = 0.0              # output rating at the size drawn
+    input_va: float = 0.0
+    input_amps: float = 0.0
+    ac_volts: float = 120.0
+    calc_rating: str = ""
+    sheet: int = 0                  # AC sheet
+    line: int = 0                   # its rung on the AC sheet
+    dc_sheet: int = 0
+
+
+@dataclass
+class DCCircuit:
+    """One protected 24VDC branch off a power supply."""
+    tag: str                        # e.g. CB3101; generated if blank
+    description: str
+    supply: str = ""                # power supply tag; "" = the first supply
+    amps: str = ""
+    protection: str = "CB"          # CB or FU
+    rating: str = ""                # as drawn
+    to: str = ""                    # where it goes, e.g. SHEET 70 or JB-1
+    calc_rating: str = ""
+    sheet: int = 0
+    line: int = 0
+
+
+@dataclass
 class Wire:
     number: str                     # wire number shown on the drawing ("" = rail)
     start: tuple[float, float]
@@ -83,6 +156,7 @@ class Wire:
     from_ref: str                   # e.g. PB101:2
     to_ref: str                     # e.g. SLOT1:0
     show_label: bool = True         # False on the 2nd half of a wire split by a terminal
+    wtype: str = ""                 # wire type key (wiretypes.TYPES) when the sheet can't tell
 
 
 @dataclass
@@ -117,6 +191,7 @@ class Rung:
     symbols: list[PlacedSymbol] = field(default_factory=list)
     wires: list[Wire] = field(default_factory=list)
     terminals: list[Terminal] = field(default_factory=list)
+    owner: object = None            # control sheets: the power supply or DC circuit on this rung
 
 
 @dataclass
@@ -151,6 +226,7 @@ class Column:
     wires: list[Wire] = field(default_factory=list)
     terminals: list[Terminal] = field(default_factory=list)
     side: str = "LOAD"              # LINE or LOAD side of the main disconnect
+    owner: object = None            # control sheets: the transformer or power supply drawn here
 
 
 @dataclass
@@ -159,6 +235,7 @@ class Sheet:
     title: str
     kind: str = "io"                # "io" (PLC I/O ladder), "power" (motor branches),
                                     # "main" (main power), "dist" (distribution),
+                                    # "ac" (transformer + 120VAC), "dc" (24VDC supply),
                                     # "title" (title page) or
                                     # "index" (sheet index)
     io_type: str = ""               # I/O sheets: "DI" or "DO"
@@ -170,6 +247,7 @@ class Sheet:
     bus_to: str = ""                # power sheets: where the bus continues
     columns: list[Column] = field(default_factory=list)   # main power sheet
     feeders: list[Feeder] = field(default_factory=list)   # distribution sheets
+    rails: tuple = ()               # control sheets: rail labels, e.g. ("120VAC", "N")
 
 
 @dataclass
@@ -191,6 +269,7 @@ class Project:
     main_power: dict = field(default_factory=dict)  # source and main disconnect (main_layout.py)
     main_devices: list[dict] = field(default_factory=list)  # unbranched devices on the main sheet
     distribution: dict = field(default_factory=dict)  # sizing settings (dist_layout.py)
+    control: dict = field(default_factory=dict)       # control power settings (control.py)
     strip_inputs: str = "TB1"       # default terminal strips ("" = no terminals)
     strip_outputs: str = "TB2"
     strip_power: str = "TBP"

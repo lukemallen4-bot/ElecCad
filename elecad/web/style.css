@@ -174,3 +174,9 @@ select.inline { width: auto; padding: 5px 8px; }
 table.grid td.calc { padding: 3px 8px; color: var(--muted); font-size: 11px; white-space: nowrap; }
 table.grid td.calc b { color: inherit; font-weight: 600; }
 .distSettings { margin-top: 12px; max-width: 760px; }
+
+/* Control power tab: three tables stacked, the tab scrolls */
+#tab-control { overflow: auto; }
+#tab-control .tablewrap { flex: none; max-height: 240px; }
+h2.section { font-size: 14px; margin: 8px 0 0; }
+h2.section .hint { font-weight: normal; margin-left: 8px; }

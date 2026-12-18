@@ -32,6 +32,7 @@
   <button data-tab="main">Main power <span class="count" id="cntMain">0</span></button>
   <button data-tab="distribution">Distribution <span class="count" id="cntDist">0</span></button>
   <button data-tab="motors">Motors <span class="count" id="cntMotors">0</span></button>
+  <button data-tab="control">Control power <span class="count" id="cntControl">0</span></button>
   <button data-tab="io">I/O <span class="count" id="cntIo">0</span></button>
   <button data-tab="terminals">Terminals</button>
   <button data-tab="sheets">Sheets</button>
@@ -146,6 +147,52 @@
         size up (240.4, 240.6). Motor currents come from Table 430.250 by HP and volts, else the FLA.
         Copper conductors. distribution_schedule.csv lists every branch.</p>
       <div id="distSettingsForm" class="form"></div>
+    </div>
+  </section>
+
+
+  <!-- Control power: transformers, power supplies, 24VDC circuits -->
+  <section id="tab-control" class="tab">
+    <h2 class="section">Control transformers <span class="hint">120VAC sheets from sheet 30, one per
+      transformer. Leave Size and the ratings blank and they're calculated from the power supplies and
+      other loads on it (NEC 450.3(B)); a value you type wins, with a warning if it's outside the code.</span></h2>
+    <div class="toolbar">
+      <button data-act="add" data-table="transformers">+ Add transformer</button>
+      <button data-act="dup" data-table="transformers">Duplicate</button>
+      <button data-act="del" data-table="transformers">Delete selected</button>
+    </div>
+    <div class="tablewrap"><table class="grid" id="transformersTable"></table></div>
+    <div class="issues" id="transformersIssues"></div>
+
+    <h2 class="section">Power supplies <span class="hint">120VAC in, 24VDC out. Each gets a rung on its
+      transformer's sheet and a 24VDC sheet of its own. Sized from its 24VDC circuits (or the load you type)
+      plus spare.</span></h2>
+    <div class="toolbar">
+      <button data-act="add" data-table="power_supplies">+ Add power supply</button>
+      <button data-act="dup" data-table="power_supplies">Duplicate</button>
+      <button data-act="del" data-table="power_supplies">Delete selected</button>
+    </div>
+    <div class="tablewrap"><table class="grid" id="power_suppliesTable"></table></div>
+    <div class="issues" id="power_suppliesIssues"></div>
+
+    <h2 class="section">24VDC circuits <span class="hint">One breaker or fuse per circuit off a supply's
+      +24VDC rail, rated 125% of its load.</span></h2>
+    <div class="toolbar">
+      <button data-act="add" data-table="dc_circuits">+ Add circuit</button>
+      <button data-act="dup" data-table="dc_circuits">Duplicate</button>
+      <button data-act="del" data-table="dc_circuits">Delete selected</button>
+    </div>
+    <div class="tablewrap"><table class="grid" id="dc_circuitsTable"></table></div>
+    <div class="issues" id="dc_circuitsIssues"></div>
+
+    <div class="card distSettings">
+      <h2>Sizing</h2>
+      <p class="hint">Transformer: load + spare, next standard size (50VA to 25KVA). Primary and secondary
+        protection by Table 450.3(B), the largest standard size within the limit so the inrush rides
+        through. Power supply: load + spare, next size (60W, 120W, 240W, 480W, 960W); input from its
+        efficiency. A distribution branch feeding a transformer gets its primary current added and is
+        kept at least as big as the transformer's primary fuse. control_power_schedule.csv lists it all.</p>
+      <div id="controlSettingsForm" class="form"></div>
     </div>
   </section>
 

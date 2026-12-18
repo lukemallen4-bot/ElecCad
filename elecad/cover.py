@@ -39,6 +39,20 @@ def _box(msp, x0, y0, x1, y1, layer="TITLE"):
                        dxfattribs={"layer": layer})
 
 
+def _control_power(project: Project) -> tuple[list, list]:
+    """(transformers, power supplies) drawn on the control power sheets."""
+    xfmrs = [c.owner for s in project.sheets if s.kind == "ac" for c in s.columns if c.owner]
+    supplies = [c.owner for s in project.sheets if s.kind == "dc" for c in s.columns if c.owner]
+    return xfmrs, supplies
+
+
+def _control_voltage(project: Project) -> str:
+    xfmrs, supplies = _control_power(project)
+    ac = sorted({f"{x.secondary}VAC" for x in xfmrs})
+    dc = sorted({f"{p.volts}VDC" for p in supplies}) or ["24VDC"]
+    return ", ".join(ac + dc)
+
+
 def project_summary(project: Project) -> list[tuple[str, str]]:
     """What the title page lists, from the project data and the sheets drawn."""
     motors = [b.motor for s in project.sheets for b in s.branches]
@@ -67,9 +81,16 @@ def project_summary(project: Project) -> list[tuple[str, str]]:
         ("FULL LOAD AMPS", full_load_amps(project)),
         ("AVAILABLE FAULT CURRENT", main["fault_current"]),
         ("PANEL SCCR", main["sccr"]),
-        ("CONTROL VOLTAGE", "24VDC"),
+        ("CONTROL VOLTAGE", _control_voltage(project)),
         ("PLC PLATFORM", PLATFORMS.get(project.platform, project.platform.upper())),
     ]
+    xfmrs, supplies = _control_power(project)
+    if xfmrs:
+        rows.append(("CONTROL TRANSFORMERS", ", ".join(
+            f"{x.tag} {x.va} {x.primary}-{x.secondary}V" for x in xfmrs)))
+    if supplies:
+        rows.append(("POWER SUPPLIES", ", ".join(
+            f"{p.tag} {p.volts}VDC {p.rated_amps}".strip() for p in supplies)))
     if slots:
         rows.append(("PLC MODULES", ", ".join(
             f"SLOT {k}: {v}" if v else f"SLOT {k}" for k, v in sorted(slots.items()))))

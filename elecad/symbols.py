@@ -328,6 +328,84 @@ def draw_motor3(blk):
     _attdef(blk, "DESC2", 0, -0.54, align=TextEntityAlignment.MIDDLE_CENTER)
 
 
+# ---- Control power ----------------------------------------------------------
+
+def draw_xfmr1(blk):
+    """Single-phase control transformer: H1 / H2 in at the top (y = +0.45),
+    X1 / X2 out at the bottom (y = -0.45), on the 2-pole spacing (PX2)."""
+    r = 0.03125
+    for k in range(4):
+        cx = -0.09375 + k * 2 * r
+        blk.add_arc((cx, 0.1), r, 180, 360)          # primary winding
+        blk.add_arc((cx, -0.1), r, 0, 180)           # secondary winding
+    blk.add_line((-0.16, 0.025), (0.16, 0.025))      # core
+    blk.add_line((-0.16, -0.025), (0.16, -0.025))
+    for x, h, xx in ((-0.125, "H1", "X1"), (0.125, "H2", "X2")):
+        blk.add_line((x, 0.45), (x, 0.1))
+        blk.add_line((x, -0.1), (x, -0.45))
+        side = TextEntityAlignment.MIDDLE_RIGHT if x < 0 else TextEntityAlignment.MIDDLE_LEFT
+        dx = -0.03 if x < 0 else 0.03
+        blk.add_text(h, height=0.05).set_placement((x + dx, 0.3), align=side)
+        blk.add_text(xx, height=0.05).set_placement((x + dx, -0.3), align=side)
+    _attdef(blk, "TAG1", -0.32, 0.12, h=0.09, align=TextEntityAlignment.MIDDLE_RIGHT)
+    _attdef(blk, "RATING", -0.32, -0.01, align=TextEntityAlignment.MIDDLE_RIGHT)
+    _attdef(blk, "VOLTS", -0.32, -0.13, h=0.06, align=TextEntityAlignment.MIDDLE_RIGHT)
+    _attdef(blk, "MODEL", -0.32, -0.24, h=0.06, align=TextEntityAlignment.MIDDLE_RIGHT)
+    _attdef(blk, "DESC1", 0.3, 0.06, h=0.06, align=TextEntityAlignment.MIDDLE_LEFT)
+    _attdef(blk, "DESC2", 0.3, -0.06, h=0.06, align=TextEntityAlignment.MIDDLE_LEFT)
+
+
+def draw_ps(blk):
+    """DC power supply on a 120VAC rung: L in on the left (x = -0.65),
+    N out on the right (x = +0.65). Its DC side is drawn on the 24VDC sheet."""
+    blk.add_lwpolyline([(-0.5, -0.22), (0.5, -0.22), (0.5, 0.22), (-0.5, 0.22)], close=True)
+    blk.add_line((-0.65, 0), (-0.5, 0))
+    blk.add_line((0.5, 0), (0.65, 0))
+    blk.add_line((-0.5, -0.22), (0.5, 0.22))         # AC / DC divider
+    blk.add_text("~", height=0.1).set_placement((-0.3, 0.08), align=TextEntityAlignment.MIDDLE_CENTER)
+    blk.add_text("=", height=0.1).set_placement((0.3, -0.08), align=TextEntityAlignment.MIDDLE_CENTER)
+    blk.add_text("L", height=0.05).set_placement((-0.46, -0.04), align=TextEntityAlignment.TOP_LEFT)
+    blk.add_text("N", height=0.05).set_placement((0.46, 0.04), align=TextEntityAlignment.BOTTOM_RIGHT)
+    _attdef(blk, "TAG1", 0, 0.3, h=0.09, align=TextEntityAlignment.BOTTOM_CENTER)
+    _attdef(blk, "RATING", 0.72, 0.1, align=TextEntityAlignment.LEFT)
+    _attdef(blk, "MODEL", 0.72, -0.04, h=0.06, align=TextEntityAlignment.LEFT)
+    _attdef(blk, "DESC1", 0, -0.3, h=0.06, align=TextEntityAlignment.TOP_CENTER)
+    _attdef(blk, "XREF", 0.72, -0.14, h=0.055, align=TextEntityAlignment.TOP_LEFT)
+
+
+def draw_psdc(blk):
+    """A power supply's DC output, on its 24VDC sheet: + and - out at the
+    bottom (x = -/+0.25, y = -0.45). Same tag as the supply on the 120VAC sheet."""
+    blk.add_lwpolyline([(-0.55, -0.3), (0.55, -0.3), (0.55, 0.3), (-0.55, 0.3)], close=True)
+    blk.add_line((-0.55, -0.3), (0.55, 0.3))
+    blk.add_text("~", height=0.1).set_placement((-0.32, 0.12), align=TextEntityAlignment.MIDDLE_CENTER)
+    blk.add_text("=", height=0.1).set_placement((0.32, -0.12), align=TextEntityAlignment.MIDDLE_CENTER)
+    for x, pin in ((-0.25, "+"), (0.25, "-")):
+        blk.add_line((x, -0.3), (x, -0.45))
+        blk.add_text(pin, height=0.07).set_placement((x + 0.04, -0.33), align=TextEntityAlignment.TOP_LEFT)
+    _attdef(blk, "TAG1", -0.62, 0.16, h=0.09, align=TextEntityAlignment.MIDDLE_RIGHT)
+    _attdef(blk, "RATING", -0.62, 0.02, align=TextEntityAlignment.MIDDLE_RIGHT)
+    _attdef(blk, "MODEL", -0.62, -0.1, h=0.06, align=TextEntityAlignment.MIDDLE_RIGHT)
+    _attdef(blk, "XREF", -0.62, -0.21, h=0.055, align=TextEntityAlignment.MIDDLE_RIGHT)
+    _attdef(blk, "DESC1", 0.62, 0.06, h=0.06, align=TextEntityAlignment.MIDDLE_LEFT)
+
+
+def draw_gnd(blk):
+    """Ground (bond to PE): the wire comes in from the left at (0, 0)."""
+    blk.add_line((0, 0), (0.1, 0))
+    blk.add_line((0.1, 0), (0.1, -0.08))
+    _ground(blk, 0.1, -0.08)
+
+
+def draw_feed(blk, xs=PX2, names=("L1", "L2")):
+    """Power coming in from another sheet: a small circle on each conductor,
+    its name above, the wire leaving downward from (x, 0)."""
+    for x, name in zip(xs, names):
+        blk.add_circle((x, 0.035), 0.035)
+        blk.add_text(name, height=0.06).set_placement((x, 0.1), align=TextEntityAlignment.BOTTOM_CENTER)
+    _attdef(blk, "SOURCE", xs[-1] + 0.12, 0.035, h=0.08, align=TextEntityAlignment.MIDDLE_LEFT)
+
+
 # ---- PLC card points --------------------------------------------------------
 # Each I/O point on the card (and its COM / VDC supply) is its own small block,
 # so the wire lands on a real connection point and TERM01 carries the point
@@ -416,6 +494,13 @@ POWER_SYMBOLS = {
     "PLC_VDC": draw_plc_vdc,
     "TERM_V": draw_term_v,
     "MOTOR3": draw_motor3,
+    "XFMR1": draw_xfmr1,
+    "PS": draw_ps,
+    "PSDC": draw_psdc,
+    "GND": draw_gnd,
+    "FEED2": draw_feed,
+    "FEED2N": lambda blk: draw_feed(blk, PX2, ("L1", "N")),
+    "DEST1": lambda blk: draw_dest(blk, (0.0,)),
 }
 
 
@@ -462,6 +547,14 @@ CONNECTIONS = {
     "VFD": _three_pole(("L1", "L2", "L3"), ("T1", "T2", "T3"), 0.75, -0.75),
     "DOL": _three_pole(("L1", "L2", "L3"), ("T1", "T2", "T3"), 0.75, -0.75),
     "MOTOR3": [(2, i + 1, x, 0.55, pin) for i, (x, pin) in enumerate(zip(PX, ("T1", "T2", "T3")))],
+    "XFMR1": [(2, 1, -0.125, 0.45, "H1"), (2, 2, 0.125, 0.45, "H2"),
+              (8, 3, -0.125, -0.45, "X1"), (8, 4, 0.125, -0.45, "X2")],
+    "PS": [(4, 1, -0.65, 0.0, "L"), (1, 2, 0.65, 0.0, "N")],
+    "PSDC": [(8, 1, -0.25, -0.45, "+"), (8, 2, 0.25, -0.45, "-")],
+    "GND": [(4, 1, 0.0, 0.0, "PE")],
+    "FEED2": [(8, i + 1, x, 0.0, pin) for i, (x, pin) in enumerate(zip(PX2, ("L1", "L2")))],
+    "FEED2N": [(8, i + 1, x, 0.0, pin) for i, (x, pin) in enumerate(zip(PX2, ("L1", "N")))],
+    "DEST1": [(2, 1, 0.0, 0.0, "1")],
 }
 # Terminals: one TERM01 (the visible number) with a connection on each side.
 # PLC points: TERM01 is visible (the point number), so only X?TERM01 is added.

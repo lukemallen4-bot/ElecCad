@@ -73,6 +73,10 @@ SPEC = {
     "METER2": ("V", "PM", "parent", "", "_EC2P"),
     "PMR2":   ("V", "VR", "parent", "", "_EC2P"),
     "DEV2":   ("V", None, "parent", "", "_ECDEV2"),
+    # control power
+    "XFMR1":  ("V", "XF", "parent", "", "_EC1P"),    # control transformer
+    "PS":     ("H", "PS", "parent", "", "_EC"),      # power supply, AC input on a rung
+    "PSDC":   ("V", "PS", "child", "", "_ECDC"),     # the same supply's DC output
 }
 
 SPECIAL_NAMES = {
@@ -87,6 +91,10 @@ SPECIAL_NAMES = {
     "SRC2N": "SRC2N_EC",
     "DEST3": "DEST3_EC",        # where a distribution branch goes (TO SHEET 12)
     "DEST2": "DEST2_EC",
+    "DEST1": "DEST1_EC",        # where a 24VDC circuit goes
+    "GND": "GND_EC",            # ground bond
+    "FEED2": "FEED2_EC",        # power in from another sheet (L1, L2)
+    "FEED2N": "FEED2N_EC",      # (L1, N)
 }
 
 # Default family when it has to come from the tag and the tag doesn't say.

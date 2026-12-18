@@ -1,4 +1,4 @@
-# ElecCAD v0.21
+# ElecCAD v0.22
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -436,6 +436,8 @@ renumbering the rest (Project tab > **Sheet sections**):
 | Title page, sheet index | 1, 2 (each can be turned off) |
 | Distribution sheets | 6 (only when there are branches) |
 | Motor power sheets | 10 |
+| Transformers / 120VAC control | 30 (only with transformers or power supplies) |
+| 24VDC power supplies | right after the 120VAC sheets, or a number you set |
 | PLC / IO sheets | 70 |
 
 Line and column references stay sheet x 100 + line, so sheet 70 has lines
@@ -526,6 +528,60 @@ Branch loads that aren't motors are added to the panel FLA at the main disconnec
 bus (the bus on the last distribution sheet goes TO SHEET 10). Single-phase supplies draw
 2-pole branches, or a 1-pole breaker on L1 with the neutral straight through at 120 / 277 V.
 
+## Control power: transformers and 24VDC supplies
+
+![120VAC control power sheet](docs/sheet_control_power.png)
+
+The **Control power** tab takes the 3-phase (or single-phase) power down to 120VAC with
+control transformers, then to 24VDC with power supplies. All three tables are optional;
+a project without them draws exactly as before.
+
+- **Transformers:** one 120VAC sheet each from sheet 30 (Project tab > Sheet sections):
+  incoming conductors, primary fuses (or breaker), the transformer, a fuse or breaker on
+  X1, X2 bonded to ground, then the 120VAC and N rails as a ladder with numbered rungs.
+  Each power supply fed from it gets a rung (breaker, wire number, supply); the spare
+  rungs are numbered for your own 120VAC control.
+- **Power supplies:** a 24VDC sheet each, right after the 120VAC sheets (or where
+  "24VDC sheets start at" says): the supply's DC side (same tag, cross-referenced AC IN
+  3001 / DC 3100), 0V bonded to ground, the +24VDC and 0VDC rails, and one rung per
+  24VDC circuit.
+- **24VDC circuits:** a breaker or fuse each off the +24VDC rail, with where it goes
+  (TO SHEET 70, TO JB-1) and its load.
+
+| Transformers | example | notes |
+|---|---|---|
+| Fed from | FU700 | the distribution branch tag (auto tags count). That branch gets the transformer's primary current added and says TO XF3000, SHEET 30. Blank = tapped off the main bus (its amps go in the panel FLA) |
+| Primary V / Secondary V | blank / 120 | blank primary = the supply voltage; 120 / 277 V supplies connect L1-N |
+| Size (VA) | blank | blank = calculated |
+| Other 120V loads (A) | 2 | contactor coils, lights, fans, outlets on the secondary |
+| Primary, Secondary | FU / CB / NONE | NONE on the secondary = primary-only protection |
+
+| Power supplies | example | notes |
+|---|---|---|
+| Fed from | XF3000 | blank = the first transformer (or a 120 / 208 / 240 / 277 V main with no transformer) |
+| DC load (A) | blank | blank = the sum of its 24VDC circuits; with no circuits, the first supply gets an estimate from the I/O list (flagged with a warning) |
+| Size (A), Rating | blank | blank = calculated |
+
+**How it sizes** (the Calculated columns show it as you type; hover for the rule):
+
+- **Power supply:** load + spare (25%, a setting), next size up (60, 120, 240, 480, 960 W);
+  input VA = output watts / efficiency (85%, a setting); input breaker or fuse at 125% of
+  the input current. Check the supply's data sheet for its recommended input protection.
+- **Transformer:** the supplies' input VA + other loads, + spare (25%), next standard size
+  (50 VA to 25 kVA). Protection by NEC Table 450.3(B): with secondary protection, primary
+  up to 250% and secondary up to 125% (9 A or more, next size up allowed) or 167% (under
+  9 A); primary only, 125% / 167% / 300%. The calculated rating is the largest standard
+  size within the limit, so the inrush rides through.
+- **Distribution branch feeding a transformer:** its primary current is added to the
+  branch, and the branch is kept at least as big as the transformer's primary fuse.
+- **24VDC circuit:** 125% of its load, next small fuse / breaker size.
+
+New wire types for these sheets (Project tab > Wire colors): **120VAC control** (RED 14),
+**120VAC grounded** (WHT 14) and **Ground** (GRN 14). `control_power_schedule.csv` lists
+every transformer, supply and circuit with the calculated sizes beside the ones drawn.
+
+![24VDC power sheet](docs/sheet_24vdc.png)
+
 ## Your own title block
 
 ![Title block upload and field matching](docs/app_title_block.png)
@@ -596,9 +652,11 @@ preview; a drawing-area setting comes with the sheet sections in the plan.
 - [x] v0.21: Distribution sheets from sheet 6: one breaker or fuse set per branch off
   the main bus, rating and wire auto-sized from the branch's max amps (NEC 2023 sizing
   engine), motors fed per branch on their own motor sheets, distribution schedule
+- [x] v0.22: Control power: control transformers (120VAC sheets from sheet 30) and 24VDC
+  power supplies (a 24VDC sheet each) with their circuits, sized from the loads
+  (NEC 450.3(B)), linked to the distribution branch that feeds them
 - [ ] Auto-size the motor branches themselves (protection and wire on the motor sheets)
-- [ ] Transformers and AC control at sheet 30, fed from a distribution branch
-- [ ] Draw transformers, 120V control and safety circuits using your wire types
+- [ ] 120VAC control circuits (E-stop strings, contactor coils) and safety at sheet 50
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically
 - [ ] Field device power/common terminals (+24V, 0V) and terminal strip layout sheets
 - [ ] Control sheets (E-stop strings, relay logic) using the same cross-referencing

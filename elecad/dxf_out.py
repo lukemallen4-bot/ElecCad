@@ -504,6 +504,66 @@ def _draw_main(msp, project: Project, sheet: Sheet) -> None:
             _dot(msp, x, y, layer)
 
 
+def _draw_control(msp, project: Project, sheet: Sheet) -> None:
+    """120VAC (transformer) and 24VDC (power supply) sheets: the top column, the
+    rails with their labels, then the rungs like an I/O sheet."""
+    from .ctrl_layout import CGEO
+    from .xref import CHILD_KIND
+    col = sheet.columns[0]
+    rungs = sheet.rungs
+    # Ladder reference: first line number at the first rung, like the I/O sheets.
+    values = {"RUNGFIRST": str(rungs[0].line_ref), "RUNGDIST": str(CGEO["rung_spacing"]),
+              "RUNGCNT": str(len(rungs))}
+    _invisible_block(msp.doc, "WD_MLRH", values,
+                     {"RUNGFIRST": (-0.3, 0, TextEntityAlignment.MIDDLE_RIGHT)})
+    msp.add_blockref("WD_MLRH", (GEO["left_rail_x"], rungs[0].y),
+                     dxfattribs={"layer": "LINENO"}).add_auto_attribs(values)
+    top_sym = max(col.symbols, key=lambda s: s.y)
+    if sheet.kind == "dc":        # above the supply
+        _text(msp, str(col.col_ref), col.x, top_sym.y + 0.42, layer="LINENO",
+              align=TextEntityAlignment.BOTTOM_CENTER)
+    else:                         # left of the incoming conductors
+        _text(msp, str(col.col_ref), col.x - 0.75, top_sym.y, layer="LINENO",
+              align=TextEntityAlignment.MIDDLE_RIGHT)
+
+    def wires(group):
+        for w in group:
+            key = WT.classify(sheet, w)
+            msp.add_line(w.start, w.end, dxfattribs={"layer": _wire_layer(msp, project, key)})
+            if w.to_ref == "PE":                     # ground bond tapped off a conductor
+                _dot(msp, *w.start, _wire_layer(msp, project, key))
+            if not (w.number and w.show_label):
+                continue
+            if w.start[0] == w.end[0]:
+                _wire_number(msp, w.number, w.start[0], (w.start[1] + w.end[1]) / 2, vertical=True)
+            else:
+                _wire_number(msp, w.number, (w.start[0] + w.end[0]) / 2, w.start[1], vertical=False)
+
+    wires(col.wires)
+    # Rail labels above the rails.
+    for x, label in zip((GEO["left_rail_x"], GEO["right_rail_x"]), sheet.rails):
+        top = max(max(w.start[1], w.end[1]) for w in col.wires if w.start[0] == w.end[0] == x)
+        _text(msp, label, x, top + 0.08, h=0.09, align=TextEntityAlignment.BOTTOM_CENTER)
+    for s in col.symbols:
+        extra = {}
+        if s.description:
+            lines = textwrap.wrap(s.description, 24)[:2] + ["", ""]
+            extra = {"DESC1": lines[0], "DESC2": lines[1]}
+        _insert_symbol(msp, s, extra)
+    for i, rung in enumerate(rungs):
+        if i:
+            _text(msp, str(rung.line_ref), GEO["left_rail_x"] - 0.3, rung.y,
+                  layer="LINENO", align=TextEntityAlignment.MIDDLE_RIGHT)
+        wires(rung.wires)
+        for s in rung.symbols:
+            extra = {}
+            if s.description:
+                width = 40 if s.symbol == "DEST1" else 30
+                lines = textwrap.wrap(s.description, width)[:2] + ["", ""]
+                extra = {"DESC1": lines[0], "DESC2": lines[1]}
+            _insert_symbol(msp, s, extra, horizontal=s.symbol in ("CB1P", "FU1P", "DEST1"))
+
+
 def _set_wire_layers(msp, extra=()) -> None:
     """Tell ACE (WD_M's WIRELAYS) which layers are wire layers: those used on
     this sheet plus the project's own wire types."""
@@ -532,12 +592,14 @@ def write_sheet(project: Project, sheet: Sheet, out_dir: Path) -> Path:
         msp.add_blockref(name, (0, 0), dxfattribs={"layer": "TITLE"})
     elif sheet.kind in ("power", "dist") and vbus_transform(project):
         _draw_vertical_ladder_ref(msp, sheet, vbus_transform(project))
-    elif sheet.kind != "main":
+    elif sheet.kind not in ("main", "ac", "dc"):
         _draw_ladder_ref(msp, sheet)
     if sheet.kind in ("title", "index"):
         pass
     elif sheet.kind == "main":
         _draw_main(msp, project, sheet)
+    elif sheet.kind in ("ac", "dc"):
+        _draw_control(msp, project, sheet)
     elif sheet.kind == "power" and vbus_transform(project):
         T = vbus_transform(project)
         before = {e.dxf.handle for e in msp}

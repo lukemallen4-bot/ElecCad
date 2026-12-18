@@ -290,3 +290,191 @@ def check(row: dict, s: Sizing, temp: str = "75") -> list[tuple[str, str]]:
             out.append(("wire_size", f"{wire_text(t_wire)} isn't protected by a {rating:g}A "
                                      f"{'breaker' if (row.get('protection') or 'CB') == 'CB' else 'fuse'} (240.4)"))
     return out
+
+
+# ---- Control power: transformers, power supplies, 24VDC circuits ----------------
+#
+#   Control transformer   size (VA) >= the loads on its secondary + spare capacity,
+#                         next standard size up. Protection by Table 450.3(B)
+#                         (transformers 1000 V and less):
+#                           primary + secondary protection: primary <= 250 %,
+#                           secondary <= 125 % (9 A or more, next size up allowed)
+#                           or <= 167 % (under 9 A)
+#                           primary only: <= 125 % (9 A or more, next size up
+#                           allowed), 167 % (2 to 9 A), 300 % (under 2 A)
+#                         The calculated rating is the largest standard size
+#                         within the limit, so the transformer's inrush rides through.
+#   Power supply          output >= DC load + spare capacity, next standard size;
+#                         input = output watts / efficiency; input protection
+#                         >= 125 % of the input current (check the supply's data sheet).
+#   24VDC circuit         protection >= 125 % of its load (continuous).
+
+XFMR_SIZES = [50, 75, 100, 150, 200, 250, 300, 350, 500, 750, 1000, 1500, 2000, 3000,
+              5000, 7500, 10000, 15000, 25000]
+PS_WATTS = [30, 60, 120, 240, 480, 960]   # 24V: 1.25, 2.5, 5, 10, 20, 40 A
+# Small fuses (Class CC / midget, time-delay) and supplementary breakers.
+SMALL_FUSES = [0.5, 0.6, 0.8, 1, 1.25, 1.5, 1.6, 2, 2.5, 3, 3.2, 3.5, 4, 5, 6, 6.25, 7, 8,
+               10, 12, 15, 20, 25, 30, 35, 40, 45, 50, 60]
+SMALL_BREAKERS = [0.5, 1, 2, 3, 4, 5, 6, 7, 8, 10, 13, 15, 16, 20, 25, 30, 35, 40, 45, 50, 60]
+CONTROL_PROTECTIONS = ["FU", "CB"]
+SEC_PROTECTIONS = ["FU", "CB", "NONE"]
+PS_PROTECTIONS = ["CB", "FU", "NONE"]
+# Rough 24VDC current per I/O point, used only when a supply's load is left
+# blank and it has no circuits listed: the input current of a DC input, plus a
+# sensor's own supply, or the coil / lamp on an output. A starting point only.
+IO_AMPS = {"DI": 0.008, "PROX": 0.025, "CR": 0.05, "LT": 0.04, "SOL": 0.25, "DO": 0.05}
+
+
+def _small(protection: str) -> list[float]:
+    return SMALL_FUSES if (protection or "FU").upper() == "FU" else SMALL_BREAKERS
+
+
+def small_up(a: float, protection: str = "CB") -> float | None:
+    """Smallest small fuse / breaker at or above a (bigger loads use 240.6)."""
+    size = next((s for s in _small(protection) if s >= a - 1e-9), None)
+    return size if size is not None else standard_up(a, protection)
+
+
+def small_down(a: float, protection: str = "CB") -> float | None:
+    sizes = sorted(set(_small(protection) + _sizes(protection)))
+    below = [s for s in sizes if s <= a + 1e-9]
+    return below[-1] if below else None
+
+
+def va_text(va: float | None) -> str:
+    """500 -> '500VA', 1500 -> '1.5KVA'."""
+    if not va:
+        return ""
+    if va >= 1000:
+        return f"{va / 1000:g}KVA"
+    return f"{va:g}VA"
+
+
+def va_number(text) -> float | None:
+    """'500VA' -> 500, '1.5KVA' / '1.5 kVA' -> 1500, '500' -> 500."""
+    n = number(text)
+    if n is None:
+        return None
+    return n * 1000 if "K" in str(text).upper() else n
+
+
+def amps_small(a: float | None) -> str:
+    return "" if a is None else f"{a:g}A"
+
+
+@dataclass
+class XfmrSizing:
+    load_va: float = 0.0
+    design_va: float = 0.0
+    va: float | None = None         # suggested size
+    pri_amps: float = 0.0           # rated, at the size used
+    sec_amps: float = 0.0
+    pri_rating: float | None = None
+    pri_max: float | None = None
+    sec_rating: float | None = None
+    sec_max: float | None = None
+    rule: str = ""
+    notes: list[str] = field(default_factory=list)
+
+
+def size_transformer(load_va: float, primary_v: float, secondary_v: float,
+                     spare: float = 25, typed_va: float | None = None,
+                     pri_prot: str = "FU", sec_prot: str = "FU") -> XfmrSizing:
+    s = XfmrSizing(load_va=load_va, design_va=load_va * (1 + spare / 100))
+    s.va = next((v for v in XFMR_SIZES if v >= s.design_va - 1e-9), None) if load_va else None
+    if load_va and s.va is None:
+        s.notes.append(f"{va_text(s.design_va)} is past the largest control transformer size; "
+                       "split the loads")
+    va = typed_va or s.va
+    if not va or not primary_v or not secondary_v:
+        return s
+    s.pri_amps, s.sec_amps = va / primary_v, va / secondary_v
+    ip, is_ = s.pri_amps, s.sec_amps
+    if (sec_prot or "FU").upper() != "NONE":
+        s.pri_max = 2.5 * ip
+        s.pri_rating = small_down(s.pri_max, pri_prot)
+        if is_ >= 9:
+            s.sec_max = float(small_up(1.25 * is_, sec_prot) or 1.25 * is_)
+            s.sec_rating = s.sec_max
+            s.rule = "450.3(B): PRI 250%, SEC 125%"
+        else:
+            s.sec_max = 1.67 * is_
+            s.sec_rating = small_down(s.sec_max, sec_prot)
+            s.rule = "450.3(B): PRI 250%, SEC 167%"
+    else:
+        if ip >= 9:
+            s.pri_max = float(small_up(1.25 * ip, pri_prot) or 1.25 * ip)
+            s.pri_rating = s.pri_max
+            s.rule = "450.3(B): PRI ONLY 125%"
+        else:
+            pct = 1.67 if ip >= 2 else 3.0
+            s.pri_max = pct * ip
+            s.pri_rating = small_down(s.pri_max, pri_prot)
+            s.rule = f"450.3(B): PRI ONLY {pct * 100:.0f}%"
+    if s.pri_rating is None:
+        s.notes.append("no standard primary fuse / breaker that small; check the transformer")
+    if s.sec_rating is not None and load_va and s.sec_rating < load_va / secondary_v - 1e-9:
+        s.notes.append("the secondary protection is under the load; use a bigger transformer")
+    return s
+
+
+def check_transformer(typed_va: float | None, pri: float | None, sec: float | None,
+                      s: XfmrSizing) -> list[tuple[str, str]]:
+    out = []
+    if typed_va and s.design_va and typed_va < s.design_va - 1e-9:
+        out.append(("va", f"under the {va_text(round(s.design_va))} needed "
+                          f"(load {va_text(round(s.load_va))} + spare)"))
+    if pri and s.pri_max and pri > s.pri_max + 1e-9:
+        out.append(("pri_rating", f"above the 450.3(B) maximum of {amps_text(s.pri_max)}"))
+    if sec and s.sec_max and sec > s.sec_max + 1e-9:
+        out.append(("sec_rating", f"above the 450.3(B) maximum of {amps_text(s.sec_max)}"))
+    return out
+
+
+@dataclass
+class PSSizing:
+    load: float = 0.0               # DC amps
+    design: float = 0.0             # with spare capacity
+    watts: float | None = None      # suggested size, watts
+    amps: float | None = None       # suggested size, amps at its volts
+    input_va: float = 0.0           # at the size used
+    input_amps: float = 0.0
+    rating: float | None = None     # suggested input protection
+    notes: list[str] = field(default_factory=list)
+
+
+def size_supply(load: float, volts: float, ac_volts: float, spare: float = 25,
+                efficiency: float = 85, typed_amps: float | None = None,
+                protection: str = "CB") -> PSSizing:
+    s = PSSizing(load=load, design=load * (1 + spare / 100))
+    if load and volts:
+        need = s.design * volts
+        s.watts = next((w for w in PS_WATTS if w >= need - 1e-9), None)
+        if s.watts is None:
+            s.notes.append(f"{need:.0f}W is more than one {PS_WATTS[-1]}W supply; "
+                           "split the loads over two supplies")
+        else:
+            s.amps = round(s.watts / volts, 2)
+    watts = (typed_amps * volts) if typed_amps else s.watts
+    if watts and ac_volts:
+        s.input_va = watts / max(efficiency, 1) * 100
+        s.input_amps = s.input_va / ac_volts
+        if (protection or "CB").upper() != "NONE":
+            s.rating = small_up(1.25 * s.input_amps, protection)
+    return s
+
+
+def size_dc_circuit(amps: float, protection: str = "CB") -> float | None:
+    return small_up(1.25 * amps, protection) if amps else None
+
+
+def io_estimate(rows: list[dict]) -> float:
+    """Rough 24VDC load of an I/O list (see IO_AMPS)."""
+    total = 0.0
+    for r in rows:
+        dev = (r.get("device") or "").upper()
+        if (r.get("io_type") or "").upper() == "DI":
+            total += IO_AMPS["DI"] + (IO_AMPS["PROX"] if dev == "PROX" else 0)
+        elif (r.get("io_type") or "").upper() == "DO":
+            total += IO_AMPS.get(dev, IO_AMPS["DO"])
+    return round(total, 3)

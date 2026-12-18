@@ -124,6 +124,9 @@ def full_load_amps(project: Project, motors=None) -> str:
         motors = [b.motor for sh in project.sheets for b in sh.branches]
     # Loads on distribution branches that aren't motors count too.
     other = sum(_amps(f.dist.max_amps) for sh in project.sheets for f in sh.feeders)
+    # Control transformers tapped straight off the main bus (the rest are in their branch).
+    other += sum(c.owner.pri_amps for sh in project.sheets if sh.kind == "ac"
+                 for c in sh.columns if c.owner is not None and not c.owner.fed_from)
     total = sum(_amps(m.fla) for m in motors) + _amps(s["other_fla"]) + other
     return f"{total:g}A" if total else ""
 

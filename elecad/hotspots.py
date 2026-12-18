@@ -98,6 +98,36 @@ def sheet_hotspots(sheet: Sheet, dxf_path: Path, row_of: dict[int, int],
                     spots.append({"table": "distribution", "row": row,
                                   "field": "to" if s.symbol.startswith("DEST") else "rating",
                                   "tag": s.tag, **_box(*e, pad=0.04, paper=paper)})
+    elif sheet.kind in ("ac", "dc"):
+        from .ctrl_layout import CGEO
+        from .model import ControlXfmr, DCCircuit, PowerSupply
+        table = {ControlXfmr: "transformers", PowerSupply: "power_supplies", DCCircuit: "dc_circuits"}
+        field = {"XFMR1": "va", "PS": "rated_amps", "PSDC": "rated_amps", "DEST1": "to",
+                 "CB1P": "rating", "FU1P": "rating"}
+        half = CGEO["rung_spacing"] / 2
+        col = sheet.columns[0]
+        owners = []
+        if col.owner is not None and id(col.owner) in row_of:
+            ys = [s.y for s in col.symbols]
+            owners.append((col.owner, col.symbols,
+                           _box(col.x - 1.4, min(ys) - 0.5, col.x + 1.6, max(ys) + 0.3, paper=paper)))
+        for r in sheet.rungs:
+            if r.owner is not None and id(r.owner) in row_of:
+                owners.append((r.owner, r.symbols,
+                               _box(GEO["left_rail_x"], r.y - half, GEO["right_rail_x"], r.y + half,
+                                    paper=paper)))
+        for owner, symbols, box in owners:
+            t, row = table[type(owner)], row_of[id(owner)]
+            spots.append({"table": t, "row": row, "field": "description", "tag": owner.tag, **box})
+            for s in symbols:
+                e = ext.get((round(s.x, 3), round(s.y, 3)))
+                if not e or not s.tag:
+                    continue
+                f = field.get(s.symbol, "tag")
+                if t == "transformers" and s.symbol in ("FU2", "CB2", "FU1P", "CB1P"):
+                    f = "sec_rating" if s.tag.endswith("A") else "pri_rating"
+                spots.append({"table": t, "row": row, "field": f, "tag": s.tag,
+                              **_box(*e, pad=0.04, paper=paper)})
     else:
         half = GEO["rung_spacing"] / 2
         for r in sheet.rungs:

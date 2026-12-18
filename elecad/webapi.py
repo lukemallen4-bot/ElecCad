@@ -45,7 +45,8 @@ def normalize(data_json: str) -> str:
 def validate(data_json: str) -> str:
     data = json.loads(data_json)
     return json.dumps({"issues": [vars(i) for i in D.validate(data)],
-                       "sizing": D.sizing_table(data)})
+                       "sizing": D.sizing_table(data),
+                       "control_sizing": D.control_sizing(data)})
 
 
 def title_block(filename: str, content_b64: str) -> str:

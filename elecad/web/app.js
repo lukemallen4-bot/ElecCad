@@ -12,6 +12,7 @@ const S = {
   dirty: false,
   issues: [],
   sizing: [],          // calculated sizes per distribution row
+  ctrlSizing: {},      // calculated sizes per control power row, by table
   sheets: [],
   zoom: "fit",
   current: null,       // sheet number in the preview
@@ -135,6 +136,7 @@ function updateHeader() {
   $("#cntMotors").textContent = S.data.motors.length;
   $("#cntIo").textContent = S.data.io.length;
   $("#cntDist").textContent = (S.data.distribution || []).length;
+  $("#cntControl").textContent = CONTROL_TABLES.reduce((n, t) => n + (S.data[t] || []).length, 0);
 }
 
 // ---------- tabs -------------------------------------------------------------
@@ -471,6 +473,9 @@ function renderProject() {
   S.data.dist_settings = S.data.dist_settings || {};
   S.data.distribution = S.data.distribution || [];
   renderForm($("#distSettingsForm"), S.schema.dist_settings, S.data.dist_settings, "dist_settings");
+  S.data.control_settings = S.data.control_settings || {};
+  for (const t of CONTROL_TABLES) S.data[t] = S.data[t] || [];
+  renderForm($("#controlSettingsForm"), S.schema.control_settings, S.data.control_settings, "control_settings");
   // Picking a voltage sets the phases that go with it, so they can't disagree:
   // 120 / 277 V are single phase only; 208 / 480 / 600 V are usually 3 phase; 240 V usually 1.
   const volts = $('#mainPowerForm select[data-name="volts"]');
@@ -493,9 +498,14 @@ function renderProject() {
 }
 
 // ---------- data tables --------------------------------------------------------
-const TABLE_EL = { motors: "#motorsTable", io: "#ioTable", distribution: "#distributionTable" };
-const TAG_KEY = { motors: "motor_tag", io: "tag", distribution: "tag" };
-const EMPTY_TEXT = { motors: "motors", io: "I/O points", distribution: "distribution branches" };
+const CONTROL_TABLES = ["transformers", "power_supplies", "dc_circuits"];
+const TABLES = ["motors", "io", "distribution", ...CONTROL_TABLES];
+const TABLE_EL = { motors: "#motorsTable", io: "#ioTable", distribution: "#distributionTable",
+  transformers: "#transformersTable", power_supplies: "#power_suppliesTable", dc_circuits: "#dc_circuitsTable" };
+const TAG_KEY = { motors: "motor_tag", io: "tag", distribution: "tag",
+  transformers: "tag", power_supplies: "tag", dc_circuits: "tag" };
+const EMPTY_TEXT = { motors: "motors", io: "I/O points", distribution: "distribution branches",
+  transformers: "transformers", power_supplies: "power supplies", dc_circuits: "24VDC circuits" };
 
 function optionsFor(table, col, row) {
   if (col.name === "wire_type") {
@@ -530,10 +540,10 @@ function cellEditor(table, col, row, r) {
 function renderTable(table) {
   const cols = S.schema[table];
   const el = $(TABLE_EL[table]);
-  const calc = table === "distribution";
+  const calc = table === "distribution" || CONTROL_TABLES.includes(table);
   const head = "<thead><tr><th>#</th>" + cols.map((c) =>
     `<th${c.hint ? ` title="${c.hint.replace(/"/g, "&quot;")}"` : ""}>${c.label}</th>`).join("") +
-    (calc ? `<th title="Worked out from the motors and max amps; used where Rating or Wire size is blank">Calculated</th>` : "") +
+    (calc ? `<th title="Worked out from the loads; used where the size or rating is blank">Calculated</th>` : "") +
     "</tr></thead>";
   el.innerHTML = head + "<tbody></tbody>";
   const tb = $("tbody", el);
@@ -571,7 +581,15 @@ function renderTable(table) {
 }
 
 // The distribution table's Calculated column: load, rating and wire from the sizing engine.
+// The control power tables get their text from the server (control.sizing_rows).
 function showSizing() {
+  for (const t of CONTROL_TABLES) {
+    $$(`${TABLE_EL[t]} td[data-calc]`).forEach((td) => {
+      const z = (S.ctrlSizing[t] || [])[+td.dataset.calc];
+      td.innerHTML = z ? z.text : "";
+      td.title = z ? z.title : "";
+    });
+  }
   $$("#distributionTable td[data-calc]").forEach((td) => {
     const z = S.sizing[+td.dataset.calc];
     if (!z || !z.load) { td.textContent = ""; td.title = ""; return; }
@@ -687,6 +705,10 @@ function addRow(table) {
     } else if (table === "distribution") {
       for (const k of ["protection", "continuous", "location"]) row[k] = prev[k];
       row.tag = prev.tag ? nextTag(prev.tag) : "";
+    } else if (CONTROL_TABLES.includes(table)) {
+      for (const k of ["fed_from", "supply", "protection", "pri_protection", "sec_protection", "volts", "secondary"])
+        if (k in prev) row[k] = prev[k];
+      row.tag = prev.tag ? nextTag(prev.tag) : "";
     } else {
       row.io_type = prev.io_type;
       row.slot = prev.slot;
@@ -696,7 +718,8 @@ function addRow(table) {
   rows.push(row);
   renderTable(table);
   changed();
-  focusCell(table, rows.length - 1, table === "distribution" ? "description" : TAG_KEY[table]);
+  focusCell(table, rows.length - 1,
+    table === "distribution" || CONTROL_TABLES.includes(table) ? "description" : TAG_KEY[table]);
 }
 
 function selectedRows(table) {
@@ -743,6 +766,7 @@ async function validate() {
     const out = await api("/api/validate", { data: S.data });
     S.issues = out.issues;
     S.sizing = out.sizing || [];
+    S.ctrlSizing = out.control_sizing || {};
   } catch (e) {
     return toast("Couldn't check the data: " + e.message, true);
   }
@@ -770,7 +794,7 @@ function markIssues() {
       if (inp) { inp.classList.add("bad"); inp.title = is.msg; }
     }
   }
-  for (const table of ["motors", "io", "distribution"]) {
+  for (const table of TABLES) {
     const box = $(`#${table}Issues`);
     const list = S.issues.filter((i) => i.table === table)
       .sort((a, b) => (a.level === b.level ? a.row - b.row : a.level === "error" ? -1 : 1));
@@ -802,6 +826,7 @@ function loadData(data, path) {
   renderTable("motors");
   renderTable("io");
   renderTable("distribution");
+  for (const t of CONTROL_TABLES) renderTable(t);
   renderSheets(null);
   setDirty(false);
   updateHeader();
@@ -886,11 +911,12 @@ async function importFile(file) {
   } catch (e) { return toast("Couldn't import " + file.name + ": " + e.message, true); }
 
   if (out.settings) {
-    for (const k of ["project", "terminals", "wires", "sections", "main_power", "dist_settings"]) {
+    for (const k of ["project", "terminals", "wires", "sections", "main_power", "dist_settings", "control_settings"]) {
       if (out.settings[k]) Object.assign(S.data[k] ||= {}, out.settings[k]);
     }
     if (out.settings.main_devices?.length) S.data.main_devices = out.settings.main_devices;
     if (out.settings.distribution?.length) S.data.distribution = out.settings.distribution;
+    for (const t of CONTROL_TABLES) if (out.settings[t]?.length) S.data[t] = out.settings[t];
     if (out.settings.wire_types?.length) S.data.wire_types = out.settings.wire_types;
     if (out.settings.modules.length) S.data.modules = out.settings.modules;
     renderProject();
@@ -905,7 +931,8 @@ async function importFile(file) {
     return toast("Loaded " + file.name);
   }
   const table = out.table;
-  const what = { motors: "motor", io: "I/O", distribution: "distribution" }[table] || table;
+  const what = { motors: "motor", io: "I/O", distribution: "distribution", transformers: "transformer",
+    power_supplies: "power supply", dc_circuits: "24VDC circuit" }[table] || table;
   let mode = "append";
   if (S.data[table].length) {
     mode = await modal(`Import ${what} list`,
@@ -917,13 +944,14 @@ async function importFile(file) {
   S.data[table] = mode === "replace" ? out.rows : S.data[table].concat(out.rows);
   renderTable(table);
   changed();
-  showTab(table);
+  showTab(CONTROL_TABLES.includes(table) ? "control" : table);
   toast(`Imported ${out.rows.length} ${what} rows`);
 }
 
 async function newProject() {
   if (!(await confirmDiscard())) return;
-  const blank = { project: {}, terminals: {}, modules: [], motors: [], io: [], distribution: [] };
+  const blank = { project: {}, terminals: {}, modules: [], motors: [], io: [], distribution: [],
+    transformers: [], power_supplies: [], dc_circuits: [] };
   for (const f of S.schema.project) blank.project[f.name] = f.default;
   for (const f of S.schema.terminals) blank.terminals[f.name] = f.default;
   const out = await api("/api/open", { text: JSON.stringify(blank), new: true });
@@ -1147,7 +1175,9 @@ function showPreviewImage(n, url) {
     b.className = "hotspot" + (h.field === "motor_tag" && h.height > 0.4 ? " branch" : "");
     b.style.cssText = `left:${h.left * 100}%;top:${h.top * 100}%;width:${h.width * 100}%;height:${h.height * 100}%`;
     const label = S.schema[h.table].find((c) => c.name === h.field)?.label || h.field;
-    b.title = `${h.tag} · ${h.table === "motors" ? "Motors" : "I/O"} row ${h.row + 1} (${label}). Click to edit`;
+    const tname = { motors: "Motors", io: "I/O", distribution: "Distribution", transformers: "Transformers",
+      power_supplies: "Power supplies", dc_circuits: "24VDC circuits" }[h.table] || h.table;
+    b.title = `${h.tag} · ${tname} row ${h.row + 1} (${label}). Click to edit`;
     b.onclick = () => editFromSheet(h);
     layer.append(b);
   }
@@ -1161,7 +1191,7 @@ function editFromSheet(h) {
   const row = S.data[h.table][h.row];
   if (!row) return toast("That row is gone; generate again", true);
   const field = !row[h.field] && BLANK_FALLBACK[h.field] ? BLANK_FALLBACK[h.field] : h.field;
-  showTab(h.table);
+  showTab(CONTROL_TABLES.includes(h.table) ? "control" : h.table);
   focusCell(h.table, h.row, field);
   const tr = $(`${TABLE_EL[h.table]} td[data-r="${h.row}"]`)?.closest("tr");
   if (tr) {
@@ -1217,7 +1247,7 @@ async function init() {
   S.outDir = p.out_dir;
 
   $$(".tabs button[data-tab]").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
-  for (const t of ["motors", "io", "distribution"]) bindTable(t);
+  for (const t of TABLES) bindTable(t);
   $$(".toolbar button[data-act]").forEach((b) => {
     const t = b.dataset.table;
     b.onclick = { add: () => addRow(t), dup: () => duplicateRows(t), del: () => deleteRows(t) }[b.dataset.act];

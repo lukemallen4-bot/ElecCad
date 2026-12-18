@@ -14,6 +14,9 @@ Wire types (key: what it covers):
     do       DC outputs: PLC output card to the output device
     power    3-phase power: the L1/L2/L3 bus and motor branches. A motor's
              "Wire size" column overrides the gauge for its branch.
+    ac_ctrl  120VAC control: a transformer's X1 side and the 120VAC rail and rungs
+    ac_neu   120VAC grounded conductor: X2 and its rail
+    gnd      ground bonds (transformer X2, power supply 0V)
 
 Your own wire types (project "wire_types": [{"name", "color", "awg"}], e.g.
 SAFETY 24VDC, YEL, 18) can be given to any motor or I/O row in its Wire type
@@ -47,6 +50,9 @@ TYPES = [
     ("di", "DC inputs (device to PLC)", "BLU", "18"),
     ("do", "DC outputs (PLC to device)", "BLU", "18"),
     ("power", "3-phase power (bus and motor branches)", "BLK", "12"),
+    ("ac_ctrl", "120VAC control (hot)", "RED", "14"),
+    ("ac_neu", "120VAC grounded (X2 / neutral)", "WHT", "14"),
+    ("gnd", "Ground (bonds to PE)", "GRN", "14"),
 ]
 MODES = ["by wire type", "all white"]
 
@@ -114,6 +120,10 @@ def layer_name(color: str, awg: str) -> str:
 
 def classify(sheet: Sheet, wire: Wire | None = None, rail: str = "") -> str:
     """Which wire type a wire is. rail: '+24VDC' or '0VDC' for rails and supply lines."""
+    if wire is not None and wire.wtype:
+        return wire.wtype
+    if sheet.kind == "ac":
+        return "ac_ctrl"
     if sheet.kind in ("power", "main", "dist"):
         return "power"
     refs = rail or f"{wire.from_ref} {wire.to_ref}"
