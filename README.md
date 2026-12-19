@@ -1,4 +1,4 @@
-# ElecCAD v0.31
+# ElecCAD v0.32
 
 Generates electrical schematic sheets from CSV lists:
 - **Motor list** -> 3-phase motor power sheets (CB/fuses/MCP -> field disconnect -> VFD or starter -> motor)
@@ -43,8 +43,29 @@ checks, sheets and reports.
 
 ![Online version](docs/online_sheets.png)
 
+- **How to:** the quiet **? How to** button at the right of the top bar opens a short
+  guide: a six-step quick start, what each tab is for, handy tricks, and how saving works.
+
+  ![How to guide](docs/app_how_to.png)
+
+### Review copy and development copy
+
+The site publishes two copies of the app:
+
+| Link | What it is | Changes when |
+|---|---|---|
+| **https://lukemallen4-bot.github.io/ElecCad/** | **Review copy**, for people trying ElecCAD and giving feedback | only when `REVIEW_VERSION` is pointed at a new tag |
+| **https://lukemallen4-bot.github.io/ElecCad/dev/** | **Development copy** (orange DEV badge), the latest work | every push to `main` |
+
+The review copy is built from the git tag named in `REVIEW_VERSION` (now `review-v0.32`),
+so new work on `main` never changes what reviewers see. To give reviewers a newer
+version: tag the commit (`git tag review-v0.40 && git push origin review-v0.40`), put the
+tag name in `REVIEW_VERSION`, and push. Both copies run in the same browser storage, so
+the dev copy keeps its own automatic copy of your work (it starts from the review
+copy's the first time).
+
 The site is rebuilt and published automatically on every push to `main`
-(`.github/workflows/pages.yml` and `scripts/build_site.py`).
+(`.github/workflows/pages.yml` and `scripts/build_site.py --channel review|dev`).
 
 ## Browser interface (local app)
 
@@ -860,6 +881,9 @@ preview; a drawing-area setting comes with the sheet sections in the plan.
   writer, replaces the print window; share sheet on phones). The local app and `--pdf` use
   the same writer, so PyMuPDF (AGPL) is no longer needed, and PDF pages now line up exactly
   with the previews
+- [x] v0.32: **? How to** guide in the top bar; review copy frozen at the site root (git tag
+  in `REVIEW_VERSION`) and the development copy at `/dev/`, with its own automatic copy;
+  phone layout fix for settings cards wider than the screen
 - [ ] Auto-size the motor branches themselves (protection and wire on the motor sheets)
 - [ ] 120VAC control circuits (E-stop strings, contactor coils) and safety at sheet 50
 - [ ] Edit on the sheet itself (move, add, delete devices) and regenerate automatically

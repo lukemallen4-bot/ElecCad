@@ -22,7 +22,13 @@ const S = {
 const ONLINE = !!window.ELECCAD_ONLINE;
 // a phone or tablet: a finger is the main pointer
 const TOUCH = window.matchMedia?.("(pointer: coarse)").matches || navigator.maxTouchPoints > 1;
-const AUTOSAVE_KEY = "eleccad.autosave";
+// Which published copy this is: "review" (the frozen copy at the site root) or
+// "dev" (the working copy at /dev/). Empty for the local app.
+const CHANNEL = window.ELECCAD_CHANNEL || "";
+// The dev copy keeps its own automatic copy, so trying new work there never
+// overwrites what's open in the review copy (same site, same browser storage).
+const AUTOSAVE_BASE = "eleccad.autosave";
+const AUTOSAVE_KEY = CHANNEL === "dev" ? AUTOSAVE_BASE + ".dev" : AUTOSAVE_BASE;
 
 async function api(path, body) {
   if (ONLINE) return onlineApi(path, body);
@@ -61,7 +67,10 @@ async function onlineApi(path, body) {
 }
 
 function loadAutosave() {
-  try { return JSON.parse(localStorage.getItem(AUTOSAVE_KEY) || "null"); } catch { return null; }
+  try {
+    // the dev copy starts from the review copy's work the first time it's opened
+    return JSON.parse(localStorage.getItem(AUTOSAVE_KEY) || localStorage.getItem(AUTOSAVE_BASE) || "null");
+  } catch { return null; }
 }
 
 function autosave() {
@@ -1471,8 +1480,34 @@ function zoomButtons() {
   $$(".zoom button[data-zoom]").forEach((b) => b.classList.toggle("active", b.dataset.zoom === S.zoom));
 }
 
+// ---------- how-to drawer ----------------------------------------------------------
+function showHelp(open) {
+  $("#help").hidden = !open;
+  $("#helpBackdrop").hidden = !open;
+  if (open) $("#helpClose").focus();
+  else $("#btnHelp").focus();
+}
+
+function bindHelp() {
+  $("#btnHelp").onclick = () => showHelp($("#help").hidden);
+  $("#helpClose").onclick = () => showHelp(false);
+  $("#helpBackdrop").onclick = () => showHelp(false);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("#help").hidden) showHelp(false);
+  });
+  if (CHANNEL === "dev") {
+    $("#channelBadge").textContent = "DEV";
+    $("#channelBadge").title = "Work-in-progress copy. Reviewers use the main link, which doesn't change.";
+    $("#channelBadge").hidden = false;
+    $("#helpChannel").textContent = " · development copy";
+  } else if (CHANNEL === "review") {
+    $("#helpChannel").textContent = " · review copy";
+  }
+}
+
 // ---------- start ------------------------------------------------------------------
 async function init() {
+  bindHelp();     // works while the engine is still loading
   if (ONLINE) {
     $("#loading").hidden = false;
     $("#btnSave").textContent = "Save file";
@@ -1490,6 +1525,7 @@ async function init() {
     }
   }
   S.schema = await api("/api/schema");
+  if (S.schema.version) $("#helpVersion").textContent = "v" + S.schema.version.replace(/\.0$/, "");
   const p = await api("/api/project");
   S.outDir = p.out_dir;
 

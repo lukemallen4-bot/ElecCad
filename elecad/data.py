@@ -324,7 +324,8 @@ SCHEMA = {
 
 def schema() -> dict:
     """SCHEMA plus the built-in title block's fields (read from its DXF)."""
-    return {**SCHEMA, "title_block_default": TB.describe_default()}
+    from . import __version__
+    return {**SCHEMA, "title_block_default": TB.describe_default(), "version": __version__}
 
 
 def empty_project() -> dict:

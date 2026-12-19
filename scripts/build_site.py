@@ -2,6 +2,13 @@
 
     python scripts/build_site.py            # downloads the ezdxf wheel with pip
     python scripts/build_site.py --wheel-dir DIR   # use an ezdxf wheel already in DIR
+    python scripts/build_site.py --channel dev --out _site/dev   # the development copy
+
+The published site has two copies (see .github/workflows/pages.yml):
+  - the review copy at the site root, frozen at the git tag named in REVIEW_VERSION,
+    so people trying ElecCAD see a version that doesn't change under them
+  - the development copy at /dev/, rebuilt from main on every push
+--channel marks which one a build is (a DEV badge, and its own automatic copy).
 
 The site is the same page as the local app (elecad/web) plus browser.js,
 which runs the ElecCAD Python code in the browser with Pyodide. It needs:
@@ -23,7 +30,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "_site"
+OUT = ROOT / "_site"     # --out changes it
 EZDXF_VERSION = "1.4.5"
 
 
@@ -69,10 +76,16 @@ def ezdxf_wheel(wheel_dir: Path | None) -> Path:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--wheel-dir", type=Path)
+    ap.add_argument("--out", type=Path, help="output folder (default _site)")
+    ap.add_argument("--channel", choices=["review", "dev"], default="",
+                    help="which published copy this is")
     args = ap.parse_args()
+    global OUT
+    if args.out:
+        OUT = args.out.resolve()
 
     shutil.rmtree(OUT, ignore_errors=True)
-    OUT.mkdir()
+    OUT.mkdir(parents=True)
     web = ROOT / "elecad" / "web"
 
     wheel = ezdxf_wheel(args.wheel_dir)
@@ -90,7 +103,8 @@ def main() -> None:
     html = html.replace('src="logo.svg"', f'src="{js["logo.svg"]}"')
     html = html.replace('<script src="app.js"></script>', f'<script src="{js["app.js"]}"></script>')
     html = html.replace("<!--ONLINE-->",
-                        f"<script>window.ELECCAD_ASSETS = {json.dumps(assets)};</script>\n"
+                        f"<script>window.ELECCAD_ASSETS = {json.dumps(assets)};"
+                        f" window.ELECCAD_CHANNEL = {json.dumps(args.channel)};</script>\n"
                         f'<script src="{js["browser.js"]}"></script>')
     (OUT / "index.html").write_text(html, encoding="utf-8")
     shutil.copy(ROOT / "examples" / "sample_project.eccad.json", OUT / "sample_project.eccad.json")

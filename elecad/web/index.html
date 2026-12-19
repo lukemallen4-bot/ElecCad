@@ -15,6 +15,7 @@
     <span id="projPath" class="muted"></span>
     <span id="dirty" class="dirty" hidden>unsaved</span>
   </div>
+  <span id="channelBadge" class="channelBadge" hidden></span>
   <div class="actions">
     <button id="btnNew" title="Start an empty project">New</button>
     <button id="btnOpen" title="Open a .eccad.json project file">Open…</button>
@@ -23,6 +24,7 @@
     <button id="btnSave" class="primary" title="Save (Ctrl+S)">Save</button>
     <button id="btnDownloadProj" title="Download the project file">Download</button>
   </div>
+  <button id="btnHelp" class="helpBtn" title="How to use ElecCad" aria-haspopup="dialog">? How to</button>
   <input type="file" id="fileOpen" accept=".json" hidden>
   <input type="file" id="fileImport" accept=".csv,.txt,.tsv,.xlsx,.toml,.json" hidden>
   <input type="file" id="fileTitle" accept=".dxf" hidden>
@@ -306,6 +308,93 @@
     <div class="modalButtons" id="modalButtons"></div>
   </div>
 </div>
+<div class="helpBackdrop" id="helpBackdrop" hidden></div>
+<aside class="help" id="help" role="dialog" aria-labelledby="helpTitle" hidden>
+  <div class="helpHead">
+    <h2 id="helpTitle">How to use ElecCad</h2>
+    <button id="helpClose" class="small" title="Close (Esc)">&#10005;</button>
+  </div>
+  <div class="helpBody">
+    <p class="muted">ElecCad builds an electrical drawing set (DXF sheets that AutoCAD and AutoCAD
+      Electrical open, plus a PDF) from tables you fill in. Nothing is drawn by hand: change a
+      table, generate again.</p>
+
+    <h3>Quick start</h3>
+    <ol>
+      <li><b>Look at the example first.</b> <b>Example</b> opens a finished job (6 motors,
+        23 I/O points) and draws it. Your own work is replaced, so save it first.</li>
+      <li><b>Start your job.</b> <b>New</b> gives an empty project. Fill in the
+        <b>Project</b> tab (job name, number, customer, engineer).</li>
+      <li><b>Fill the tables, left to right.</b> Main power, Distribution, Motors, Control power,
+        I/O. Skip any tab your job doesn't need.</li>
+      <li><b>Fix anything red.</b> Errors (red) stop the drawing; warnings (amber) don't.
+        The count is at the right end of the tab bar.</li>
+      <li><b>Draw it.</b> On <b>Sheets</b>, press <b>Generate sheets</b>, then
+        <b>Download PDF</b> or <b>Download all (.zip)</b> for the DXF files and reports.</li>
+      <li><b>Save your project.</b> <b>Save file</b> (<b>Save</b> in the local app) keeps a
+        <code>.eccad.json</code> file; <b>Open…</b> loads it again later.</li>
+    </ol>
+
+    <h3>What each tab is for</h3>
+    <dl>
+      <dt>Project</dt>
+      <dd>Title block text, sheet numbering (which sheet each section starts on), title block
+        choice (the built-in one, plain 11x17, or upload your own DXF), wire colors and sizes,
+        power bus direction and ladders per sheet.</dd>
+      <dt>Main power</dt>
+      <dd>Incoming supply (volts, phase, Hz), the main disconnect, and devices tapped
+        straight off the supply such as surge protection or voltage test points (sheet 4).</dd>
+      <dt>Distribution</dt>
+      <dd>One row per breaker or fuse set off the main bus (sheet 6 on). Leave Rating and
+        Wire size blank and they're sized from the max amps. <b>Auto group</b> (MOTORS, XFMRS,
+        PWS) splits loads into as many branches as it takes.</dd>
+      <dt>Motors</dt>
+      <dd>One row per motor or 3-phase load: HP or FLA, VFD or starter, protection,
+        field disconnect. Each gets its power branch on the motor sheets (sheet 10 on).</dd>
+      <dt>Control power</dt>
+      <dd>Control transformers (120VAC sheets from 30), 24VDC power supplies and their
+        circuits. Blank sizes are calculated from the loads.</dd>
+      <dt>I/O</dt>
+      <dd>The PLC controller and cards at the top, then one row per input or output point
+        (PLC/IO sheets from 70).</dd>
+      <dt>Terminals</dt>
+      <dd>Terminal strip names and numbering for field wiring.</dd>
+      <dt>Sheets</dt>
+      <dd>Generate, preview, and download the drawings, PDF and reports (wire list,
+        terminal report, schedules).</dd>
+    </dl>
+
+    <h3>Handy tricks</h3>
+    <ul>
+      <li><b>Paste from Excel:</b> copy rows, click a table cell, press Ctrl+V. A header row
+        is matched by column name. <b>Import list…</b> reads a .csv or .xlsx file.</li>
+      <li><b>Add / Duplicate</b> continue the tag numbering. Enter and the arrow keys move
+        between rows.</li>
+      <li><b>Reorder rows</b> by dragging the &#8942;&#8942; handle (or Alt+Up / Alt+Down).</li>
+      <li><b>Click a device on a sheet</b> to jump to the row that made it.</li>
+      <li>Hover a column heading or a field for a short explanation.</li>
+      <li>On a phone or tablet: pinch to zoom sheets, tap a device to edit it.</li>
+    </ul>
+
+    <h3>Your work and privacy</h3>
+    <ul>
+      <li>Everything runs in your browser. Projects and drawings never leave your computer.</li>
+      <li>The browser keeps an automatic copy, so closing the tab doesn't lose work, but
+        it's tied to this browser. Use <b>Save file</b> to keep a real copy.</li>
+      <li>The first visit downloads about 20 MB, so it can take a minute to start.</li>
+    </ul>
+
+    <h3>Opening the drawings in AutoCAD</h3>
+    <ul>
+      <li>Unzip the download and open the <code>.dxf</code> sheets in AutoCAD or AutoCAD
+        Electrical. Symbols are blocks with TAG1 / DESC1 / DESC2 attributes and
+        AutoCAD Electrical names.</li>
+      <li>The PDF is 11x17, every sheet, black and white or color.</li>
+    </ul>
+
+    <p class="helpFoot muted">ElecCad <span id="helpVersion"></span><span id="helpChannel"></span></p>
+  </div>
+</aside>
 <div class="toast" id="toast" hidden></div>
 <div class="loading" id="loading" hidden>
   <div class="loadingBox">
