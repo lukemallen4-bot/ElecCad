@@ -5,7 +5,7 @@
     python scripts/build_site.py --channel dev --out _site/dev   # the development copy
 
 The published site has two copies (see .github/workflows/pages.yml):
-  - the review copy at the site root, frozen at the git tag named in REVIEW_VERSION,
+  - the review copy at the site root, frozen at the commit named in REVIEW_VERSION,
     so people trying ElecCAD see a version that doesn't change under them
   - the development copy at /dev/, rebuilt from main on every push
 --channel marks which one a build is (a DEV badge, and its own automatic copy).

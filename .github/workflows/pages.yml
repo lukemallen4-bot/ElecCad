@@ -1,7 +1,7 @@
 # Publishes the online version of ElecCAD to GitHub Pages on every push to main.
-#   site root  = the REVIEW copy, frozen at the git tag named in REVIEW_VERSION.
-#                People trying ElecCAD use this link; it only changes when
-#                REVIEW_VERSION is pointed at a new tag.
+#   site root  = the REVIEW copy, frozen at the commit named in REVIEW_VERSION
+#                (first line: a commit hash). People trying ElecCAD use this
+#                link; it only changes when REVIEW_VERSION is changed.
 #   /dev/      = the DEVELOPMENT copy, rebuilt from main on every push.
 name: Publish online version
 
@@ -32,11 +32,11 @@ jobs:
           pip install -q -r requirements.txt
           python -m elecad examples/sample_project.eccad.json --out /tmp/check
           python tests/check_connections.py /tmp/check/*.dxf
-      - name: Build the review copy (site root, frozen at the tag in REVIEW_VERSION)
+      - name: Build the review copy (site root, frozen at the commit in REVIEW_VERSION)
         run: |
-          ref="$(tr -d '[:space:]' < REVIEW_VERSION)"
-          git fetch --depth 1 origin "refs/tags/$ref:refs/tags/$ref"
-          git worktree add --detach /tmp/review "$ref"
+          ref="$(head -n 1 REVIEW_VERSION | tr -d '[:space:]')"
+          git fetch --depth 1 origin "$ref"
+          git worktree add --detach /tmp/review FETCH_HEAD
           (cd /tmp/review && python scripts/build_site.py --channel review)
           mkdir -p _site
           cp -r /tmp/review/_site/. _site/

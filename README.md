@@ -54,13 +54,13 @@ The site publishes two copies of the app:
 
 | Link | What it is | Changes when |
 |---|---|---|
-| **https://lukemallen4-bot.github.io/ElecCad/** | **Review copy**, for people trying ElecCAD and giving feedback | only when `REVIEW_VERSION` is pointed at a new tag |
+| **https://lukemallen4-bot.github.io/ElecCad/** | **Review copy**, for people trying ElecCAD and giving feedback | only when `REVIEW_VERSION` is changed |
 | **https://lukemallen4-bot.github.io/ElecCad/dev/** | **Development copy** (orange DEV badge), the latest work | every push to `main` |
 
-The review copy is built from the git tag named in `REVIEW_VERSION` (now `review-v0.32`),
-so new work on `main` never changes what reviewers see. To give reviewers a newer
-version: tag the commit (`git tag review-v0.40 && git push origin review-v0.40`), put the
-tag name in `REVIEW_VERSION`, and push. Both copies run in the same browser storage, so
+The review copy is built from the commit named in `REVIEW_VERSION` (now the v0.32
+commit), so new work on `main` never changes what reviewers see. To give reviewers a
+newer version, put that commit's hash in `REVIEW_VERSION` and push (or ask Claude to
+"update the review copy"). Both copies run in the same browser storage, so
 the dev copy keeps its own automatic copy of your work (it starts from the review
 copy's the first time).
 
@@ -881,7 +881,7 @@ preview; a drawing-area setting comes with the sheet sections in the plan.
   writer, replaces the print window; share sheet on phones). The local app and `--pdf` use
   the same writer, so PyMuPDF (AGPL) is no longer needed, and PDF pages now line up exactly
   with the previews
-- [x] v0.32: **? How to** guide in the top bar; review copy frozen at the site root (git tag
+- [x] v0.32: **? How to** guide in the top bar; review copy frozen at the site root (commit
   in `REVIEW_VERSION`) and the development copy at `/dev/`, with its own automatic copy;
   phone layout fix for settings cards wider than the screen
 - [ ] Auto-size the motor branches themselves (protection and wire on the motor sheets)
